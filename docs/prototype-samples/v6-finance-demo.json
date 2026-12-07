@@ -1,0 +1,33 @@
+{
+  "description": "Synthetic starter treasury data from the isolated V6 Windows test",
+  "accounts": [
+    {
+      "id": "d16ce186-a676-4c9b-b19d-371dd56cf8f3",
+      "name": "خزينة اختبار",
+      "kind": "CASH",
+      "opening": "150.00",
+      "date": "2026-12-07"
+    },
+    {
+      "id": "59e1911c-5069-46a7-8b3f-6fc3cdde7466",
+      "name": "محفظة اختبار",
+      "kind": "CASH",
+      "opening": "0.00",
+      "date": "2026-12-07"
+    }
+  ],
+  "movements": [
+    {
+      "type": "transfer",
+      "from": "d16ce186-a676-4c9b-b19d-371dd56cf8f3",
+      "to": "59e1911c-5069-46a7-8b3f-6fc3cdde7466",
+      "amount": "23.45",
+      "date": "2026-12-07",
+      "reference": "V6-SYNTHETIC-TRANSFER",
+      "note": "",
+      "id": "0f43f1b5-24c8-47f6-96cb-57fc220e6740",
+      "kind": "TRANSFER",
+      "actor": "admin"
+    }
+  ]
+}

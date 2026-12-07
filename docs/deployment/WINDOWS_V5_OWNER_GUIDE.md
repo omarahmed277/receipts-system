@@ -1,5 +1,7 @@
 # V5 Windows owner testing guide
 
+Historical V5 guide. The current executable and instructions are in the [V6 owner testing guide](V6_OWNER_TESTING_GUIDE.md).
+
 Open `apps/desktop/release-prototype-v5/win-unpacked/ReceiptPrototype.exe`. Keep all bundled files next to the executable. From the repository root in PowerShell:
 
 ```powershell

@@ -1,0 +1,3 @@
+# Accounting period closure
+
+Accounting dates belong to financial movements. Official receipts retain their delivery month. Accountant review permits open receipts and Admin closure saves historical account balances. Admin or Accountant may reopen with a reason. The prior snapshot remains available and a subsequent close requires another review. Financial changes invalidate a review and postings dated in a closed month are rejected. Late receipt events can update the original register without changing closed treasury balances. The linked receipt-to-financial posting policy and full close statement snapshots require further work.

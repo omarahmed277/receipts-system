@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  copyFileSync,
+  constants,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -147,6 +149,10 @@ app
         xlsx: { name: 'Excel', extensions: ['xlsx'] },
         json: { name: 'Prototype backup', extensions: ['json'] },
         pdf: { name: 'PDF', extensions: ['pdf'] },
+        evidence: {
+          name: 'PDF or receipt image',
+          extensions: ['pdf', 'png', 'jpg', 'jpeg'],
+        },
       };
       const maxBytes = 6 * 1024 * 1024;
       const ledgerBytes = 64 * 1024 * 1024;
@@ -184,6 +190,20 @@ app
           if (JSON.parse(data).version !== 2)
             throw new Error('Invalid prototype ledger version');
           mkdirSync(ledgerDirectory, { recursive: true });
+          if (JSON.parse(data).model?.v6Users) {
+            try {
+              const existing = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+              if (!existing.model?.v6Users)
+                copyFileSync(
+                  ledgerPath,
+                  ledgerPath + '.pre-v6.bak',
+                  constants.COPYFILE_EXCL,
+                );
+            } catch (error) {
+              const code = (error as NodeJS.ErrnoException).code;
+              if (code !== 'ENOENT' && code !== 'EEXIST') throw error;
+            }
+          }
           const staging = ledgerPath + '.tmp';
           writeFileSync(staging, data, { encoding: 'utf8', flush: true });
           renameSync(staging, ledgerPath);
@@ -194,7 +214,7 @@ app
       });
       ipcMain.handle('prototype:open', async (event, kind: unknown) => {
         assertSender(event);
-        if (kind !== 'xlsx' && kind !== 'json')
+        if (kind !== 'xlsx' && kind !== 'json' && kind !== 'evidence')
           throw new Error('Unsupported file type');
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
           properties: ['openFile'],
@@ -202,7 +222,8 @@ app
         });
         const path = filePaths[0];
         if (canceled || !path) return null;
-        if (extname(path).toLowerCase() !== '.' + kind)
+        const extension = extname(path).slice(1).toLowerCase();
+        if (!fileTypes[kind].extensions.includes(extension))
           throw new Error('Unexpected file extension');
         const file = await open(path, 'r');
         try {
@@ -214,6 +235,15 @@ app
             throw new Error('File exceeds prototype size limit');
           const bytes = Buffer.alloc(stat.size);
           const { bytesRead } = await file.read(bytes);
+          if (kind === 'evidence') {
+            const valid =
+              extension === 'pdf'
+                ? bytes.subarray(0, 5).toString() === '%PDF-'
+                : extension === 'png'
+                  ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+                  : bytes.subarray(0, 3).toString('hex') === 'ffd8ff';
+            if (!valid) throw new Error('Invalid attachment signature');
+          }
           return {
             name: basename(path),
             bytes: Uint8Array.from(bytes.subarray(0, bytesRead)),
@@ -221,6 +251,10 @@ app
         } finally {
           await file.close();
         }
+      });
+      ipcMain.handle('prototype:print', (event) => {
+        assertSender(event);
+        window.webContents.print({ silent: false, printBackground: true });
       });
       ipcMain.handle(
         'prototype:save',

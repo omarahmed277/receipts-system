@@ -1,0 +1,3 @@
+# Financial transaction model
+
+The local service stages each operation on a clone, validates the role, open accounting period, account and amount, checks references and available balances, and returns a new ledger to the persistence adapter. The Electron main process writes the JSON ledger to a temporary file and renames it. Existing V5 data is copied to a pre-V6 backup beside the original ledger before the first V6 write, if present. Transaction deletion is unavailable. Formal reversal, replacement and attachment retrieval workflows remain pending. Income and expense records can retain a locally selected, format-checked PDF or image.

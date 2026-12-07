@@ -1,0 +1,3 @@
+# V6 pending decisions and unfinished work
+
+Owner policy remains needed for reversals, refunds, write-offs, overdue cash discrepancies, retroactive posting dates, asset disposal and depreciation posting, and overdrafts. Current account posting rejects negative balances. Asset depreciation is illustrative only. Implementation remains incomplete for complete advance reporting, discrepancy approvals, suspense resolution, attachment export, full reports and print previews, financial corrections and backup restore. These gaps require further implementation and acceptance testing before final owner sign-off.

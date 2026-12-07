@@ -48,9 +48,10 @@ interface PrototypeFiles {
     value?: string,
   ): { value?: string | null; error?: string };
   open(
-    kind: 'xlsx' | 'json',
+    kind: 'xlsx' | 'json' | 'evidence',
   ): Promise<{ name: string; bytes: Uint8Array<ArrayBuffer> } | null>;
   save(kind: 'xlsx' | 'json' | 'pdf', bytes?: Uint8Array): Promise<boolean>;
+  print(): Promise<void>;
 }
 function hostFiles() {
   return (window as Window & { receiptPrototypeFiles?: PrototypeFiles })

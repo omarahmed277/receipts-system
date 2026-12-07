@@ -1,15 +1,33 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { apply, fixtures, outcomes, type Action, type Model } from './model';
-import { load, nativeFiles, persist } from './storage';
-import { subtract, registerRows, sum } from './register';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import {
+  applyFinancial,
+  balance,
+  cents,
+  money,
+  newFinance,
+} from './v6-finance';
+import { changeSecret, localLogin, seedUsers, type LocalUser } from './v6-auth';
+import {
+  FinancePanel,
+  LoginPanel,
+  PasswordPanel,
+  UsersPanel,
+  roleLabels,
+} from './v6-panels';
+import { apply, outcomes, type Action, type Model } from './model';
+import { encode, load, nativeFiles, persist } from './storage';
+import { registerRows, sum } from './register';
 import {
   assertMutable,
-  closeMonth,
   localToday,
   monthState,
   monthSummary,
-  recordCash,
-  reviewMonth,
   type InstitutionRole,
 } from './institution-model';
 import { monthlySheets, statuses, unidentified } from './monthly';
@@ -18,6 +36,16 @@ import { parseIncomingWorkbook } from './incoming-workbook';
 import './institution.css';
 
 const nav = [
+  ['positions', 'المستحقات والالتزامات', '◨'],
+  ['projects', 'المشروعات والميزانيات', '▦'],
+  ['assets', 'الأصول والممتلكات', '▣'],
+  ['treasury', 'الخزائن والحسابات', '▤'],
+  ['income', 'الإيرادات', '+'],
+  ['expenses', 'المصروفات', '−'],
+  ['periods', 'الفترات المحاسبية', '◫'],
+  ['reports', 'التقارير المالية', '▥'],
+  ['users', 'المستخدمون والصلاحيات', '♙'],
+  ['audit', 'سجل العمليات', '≡'],
   ['dashboard', 'لوحة التحكم', '◫'],
   ['months', 'الدفعات الشهرية', '▦'],
   ['receipts', 'جميع الإيصالات', '▤'],
@@ -28,11 +56,6 @@ const nav = [
 ] as const;
 type Page = (typeof nav)[number][0];
 type Tab = 'receipts' | 'finance' | 'unknown' | 'summary';
-const roles: Record<InstitutionRole, string> = {
-  ADMIN: 'مدير المؤسسة',
-  ACCOUNTANT: 'المحاسب',
-  OPERATIONS: 'موظف المؤسسة',
-};
 const tabs: [Tab, string][] = [
   ['receipts', 'الإيصالات'],
   ['finance', 'المطابقة المالية'],
@@ -219,7 +242,51 @@ export default function Institution() {
     }
   });
   const [model, setModel] = useState(initial.model);
-  const [role, setRole] = useState<InstitutionRole>('ADMIN');
+  const [session, setSession] = useState<{
+    username: string;
+    expires: number;
+  } | null>(null);
+  const [loginError, setLoginError] = useState('');
+  const [profile, setProfile] = useState(false);
+  const [dark, setDark] = useState(
+    () => localStorage.getItem('receipt-v6-theme') === 'dark',
+  );
+  const [notifications, setNotifications] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  useEffect(() => {
+    if (!initial.model || initial.model.v6Users) return;
+    let active = true;
+    void seedUsers()
+      .then((users) => {
+        if (!active) return;
+        const draft = {
+          ...initial.model!,
+          v6Users: users,
+          v6Finance: initial.model!.v6Finance ?? newFinance(),
+        };
+        persist(draft);
+        setModel(draft);
+      })
+      .catch(() => {
+        if (active) setLoginError('تعذر إعداد الحسابات المحلية.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial]);
+  useEffect(() => {
+    if (!session) return;
+    const timer = window.setTimeout(
+      () => {
+        setSession(null);
+        setProfile(false);
+        setLoginError('انتهت الجلسة. سجل الدخول مرة أخرى.');
+      },
+      Math.max(0, session.expires - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [session]);
   const [page, setPage] = useState<Page>('dashboard');
   const [month, setMonth] = useState(today.slice(0, 7));
   const [year, setYear] = useState(today.slice(0, 4));
@@ -228,8 +295,7 @@ export default function Institution() {
     [filter, setFilter] = useState('');
   const [selected, setSelected] = useState(''),
     [offset, setOffset] = useState(0);
-  const [importing, setImporting] = useState(false),
-    [confirm, setConfirm] = useState('');
+  const [importing, setImporting] = useState(false);
   const [feedback, setFeedback] = useState({ message: '', error: false });
   const all = useMemo(() => (model ? registerRows(model) : []), [model]);
   if (!model)
@@ -243,10 +309,45 @@ export default function Institution() {
       </main>
     );
   const data = model;
+  const activeUser = data.v6Users?.find(
+    (u) => u.active && u.username === session?.username,
+  );
+  const actor = activeUser?.username ?? '';
+  const role: InstitutionRole = activeUser?.role ?? 'OPERATIONS';
+  const funds = data.v6Finance ?? newFinance();
+  const events = data.institutionV5?.updates ?? [];
+  const unread = events.filter(
+    (event) => !data.v6Read?.[actor]?.includes(event.payload.operationId),
+  );
+  async function authenticate(username: string, password: string) {
+    try {
+      const user = await localLogin(data.v6Users ?? [], username, password);
+      const draft = structuredClone(data);
+      draft.v6Users!.find((u) => u.username === user.username)!.lastLogin =
+        new Date().toISOString();
+      (draft.v6Finance ??= newFinance()).audit.push({
+        action: 'login',
+        actor: user.username,
+        reference: user.username,
+        at: new Date().toISOString(),
+        detail: '',
+      });
+      persist(draft);
+      setModel(draft);
+      setSession({
+        username: user.username,
+        expires: Date.now() + 30 * 60_000,
+      });
+      setPage('dashboard');
+      setLoginError('');
+      setFeedback({ message: '', error: false });
+    } catch (e) {
+      setLoginError(e instanceof Error ? e.message : String(e));
+    }
+  }
   const s = monthSummary(data, month);
   const canEdit = role !== 'ACCOUNTANT',
-    accountant = role === 'ACCOUNTANT',
-    isClosed = Boolean(s.state.closed);
+    accountant = role === 'ACCOUNTANT';
   const dates = [
     ...new Set([
       ...all.map((r) => r.month),
@@ -279,7 +380,6 @@ export default function Institution() {
     setSelected('');
     setOffset(0);
     setImporting(false);
-    setConfirm('');
   };
   function go(next: Page) {
     clear();
@@ -306,6 +406,8 @@ export default function Institution() {
     message = 'تم الحفظ محلياً.',
   ) {
     try {
+      if (!activeUser || !session || session.expires <= Date.now())
+        throw new Error('انتهت الجلسة.');
       const draft = structuredClone(data);
       const result = change(draft);
       persist(draft);
@@ -317,18 +419,69 @@ export default function Institution() {
       return false;
     }
   }
+  function saveUser(user: LocalUser, action: string) {
+    commit((draft) => {
+      if (action !== 'change-password' && role !== 'ADMIN')
+        throw new Error('إدارة الحسابات متاحة للمدير فقط.');
+      if (action === 'change-password' && user.username !== actor)
+        throw new Error('حساب غير صالح.');
+      const users = draft.v6Users!;
+      const index = users.findIndex((u) => u.username === user.username);
+      if (action === 'create-user' && index >= 0)
+        throw new Error('اسم المستخدم مستخدم.');
+      if (index < 0) users.push(user);
+      else users[index] = user;
+      (draft.v6Finance ??= newFinance()).audit.push({
+        action,
+        actor,
+        reference: user.username,
+        at: new Date().toISOString(),
+        detail: '',
+      });
+    });
+  }
+  async function password(current: string, next: string) {
+    try {
+      const user = await localLogin(data.v6Users ?? [], actor, current);
+      saveUser(await changeSecret(user, next), 'change-password');
+    } catch (e) {
+      notify(String(e), true);
+    }
+  }
+  function logout() {
+    commit((draft) => {
+      (draft.v6Finance ??= newFinance()).audit.push({
+        action: 'logout',
+        actor,
+        reference: actor,
+        at: new Date().toISOString(),
+        detail: '',
+      });
+    });
+    setSession(null);
+    setProfile(false);
+  }
+  if (!activeUser)
+    return (
+      <LoginPanel
+        ready={!!data.v6Users}
+        error={loginError}
+        login={authenticate}
+      />
+    );
+  if (activeUser.temporary)
+    return (
+      <main className="v6-login" dir="rtl">
+        <div>
+          {feedback.message && <p role="alert">{feedback.message}</p>}
+          <PasswordPanel temporary save={password} />
+          <button onClick={logout}>تسجيل الخروج</button>
+        </div>
+      </main>
+    );
   function importOfficial(actions: Action[]) {
     return commit((draft) => {
       if (!canEdit) throw new Error('الاستيراد للموظف أو المدير.');
-      assertMutable(draft, month);
-      const batch = 'MONTH-' + month;
-      if (!draft.batches.some((b) => b.id === batch))
-        draft.batches.push({
-          id: batch,
-          name: monthLabel(month),
-          start: month + '-01',
-          deadline: '',
-        });
       for (const action of actions) {
         if (action.type === 'source')
           draft.sources = {
@@ -336,11 +489,21 @@ export default function Institution() {
             [action.id]: { name: action.name, bytes: action.bytes },
           };
         if (action.type !== 'receipt') continue;
+        const deliveryMonth = action.official?.delivery.slice(0, 7);
         if (
-          !action.official?.delivery.startsWith(month + '-') ||
+          !action.official ||
+          !deliveryMonth ||
           draft.receipts.some((r) => r.number === action.number)
         )
           throw new Error('رقم مكرر أو تاريخ لا ينتمي للشهر المحدد.');
+        const batch = 'MONTH-' + deliveryMonth;
+        if (!draft.batches.some((b) => b.id === batch))
+          draft.batches.push({
+            id: batch,
+            name: monthLabel(deliveryMonth),
+            start: deliveryMonth + '-01',
+            deadline: '',
+          });
         draft.receipts.push({
           number: action.number,
           batch,
@@ -359,6 +522,13 @@ export default function Institution() {
           at: new Date().toISOString(),
         });
       }
+      (draft.v6Finance ??= newFinance()).audit.push({
+        action: 'workbook-import',
+        actor,
+        reference: month,
+        at: new Date().toISOString(),
+        detail: '',
+      });
     }, 'تم حفظ المصنف والإيصالات الجديدة.');
   }
   async function inject(file?: File) {
@@ -645,122 +815,19 @@ export default function Institution() {
     );
   };
   const summary = () => (
-    <>
-      <Insights s={s} choose={choose} />
-      <section className="v5-panel">
-        <h3>النقد الفعلي لدى المؤسسة</h3>
-        <Grid
-          head={['التاريخ', 'المبلغ', 'مرجع الاستلام']}
-          rows={s.state.cash.map((r) => [r.date, amount(r.amount), r.note])}
-        />
-        {canEdit && !isClosed && (
-          <Form
-            label="تسجيل استلام نقد"
-            submit={(f) =>
-              commit((draft) =>
-                recordCash(
-                  draft,
-                  month,
-                  field(f, 'amount'),
-                  field(f, 'date'),
-                  field(f, 'note'),
-                ),
-              )
-            }
-          >
-            <label>
-              المبلغ
-              <input name="amount" inputMode="decimal" required />
-            </label>
-            <label>
-              تاريخ الاستلام
-              <input name="date" type="date" defaultValue={today} required />
-            </label>
-            <label>
-              مرجع الاستلام
-              <input name="note" required />
-            </label>
-          </Form>
-        )}
-        <p>
-          النقد التاريخي المحفوظ:{' '}
-          {amount(subtract(s.actual, sum(s.state.cash.map((r) => r.amount))))}
-        </p>
-      </section>
-      <section className="v5-panel">
-        <h3>مراجعة الحسابات والإقفال</h3>
-        <p>
-          حالة الشهر:{' '}
-          <strong>
-            {isClosed
-              ? 'مقفل نهائياً'
-              : s.reviewed
-                ? 'تمت المراجعة'
-                : 'قيد المراجعة'}
-          </strong>
-        </p>
-        <Grid
-          head={['تاريخ المراجعة', 'ملاحظة المحاسب']}
-          rows={s.state.reviews.map((r) => [r.at, r.note])}
-        />
-        {accountant && !isClosed && (
-          <Form
-            label="إتمام المراجعة الشهرية"
-            submit={(f) =>
-              commit((draft) =>
-                reviewMonth(
-                  draft,
-                  month,
-                  field(f, 'note'),
-                  new Date().toISOString(),
-                ),
-              )
-            }
-          >
-            <label>
-              ملاحظة المراجعة
-              <input name="note" required />
-            </label>
-          </Form>
-        )}
-        {!isClosed && s.blockers.length > 0 && (
-          <ul className="v5-note">
-            {s.blockers.map((b) => (
-              <li key={b}>{b}</li>
-            ))}
-          </ul>
-        )}
-        {!isClosed && role === 'ADMIN' && (
-          <div className="v5-inline">
-            <button
-              className="v5-primary"
-              disabled={s.blockers.length > 0}
-              onClick={() => setConfirm('close')}
-            >
-              إقفال الشهر نهائياً
-            </button>
-            {confirm === 'close' && (
-              <>
-                <span>تأكيد الإقفال النهائي لهذا الشهر؟</span>
-                <button
-                  onClick={() => {
-                    if (
-                      commit((draft) =>
-                        closeMonth(draft, month, new Date().toISOString()),
-                      )
-                    )
-                      setConfirm('');
-                  }}
-                >
-                  تأكيد الإقفال
-                </button>
-                <button onClick={() => setConfirm('')}>إلغاء</button>
-              </>
-            )}
-          </div>
-        )}
-      </section>
-    </>
+    <section className="v5-panel">
+      <p>
+        {s.rows.length} إيصال رسمي · {s.open.length} مفتوح
+      </p>
+      {role !== 'OPERATIONS' && (
+        <>
+          <Insights s={s} choose={choose} />
+          <button onClick={() => go('periods')}>
+            مراجعة وإقفال الفترة المحاسبية
+          </button>
+        </>
+      )}
+    </section>
   );
   const details = () => {
     const receipt = selectedRow?.receipt;
@@ -768,6 +835,9 @@ export default function Institution() {
     const rowMonth =
       selectedRow?.month ?? selectedUnknown?.at.slice(0, 7) ?? month;
     const locked = Boolean(monthState(data, rowMonth).closed);
+    const receipts =
+      funds.receiptReceipts?.filter((r) => r.key === selected) ?? [];
+    const paid = receipts.reduce((sum, r) => sum + cents(r.amount), 0n);
     const history = (data.institutionV5?.updates ?? []).filter(
       (r) =>
         r.payload.receiptNumber ===
@@ -793,6 +863,110 @@ export default function Institution() {
           <p>
             مقدم النتيجة: {result.actor} · {result.at} · {result.notes}
           </p>
+        )}
+        {result?.outcome === 'COLLECTED' && (
+          <section className="v5-panel">
+            <h3>الاستلام الفعلي · {money(paid)} ج.م</h3>
+            {selectedUnknown && (
+              <p>الأموال المستلمة لهذا الرقم تُحفظ كأموال معلقة في الخزينة.</p>
+            )}
+            <Form
+              label="تسجيل استلام فعلي"
+              submit={(f) =>
+                commit((draft) => {
+                  const value = field(f, 'amount');
+                  const net = selectedRow?.net ?? selectedUnknown?.net;
+                  if (net != null && /^\d+(\.\d+)?$/.test(net)) {
+                    const [whole, fraction = ''] = net.split('.');
+                    const maximum =
+                      BigInt(whole!) * 100n +
+                      BigInt(fraction.padEnd(2, '0').slice(0, 2));
+                    if (paid + cents(value) > maximum)
+                      throw new Error('الاستلام يتجاوز صافي التحصيل المسجل.');
+                  }
+                  draft.v6Finance = applyFinancial(
+                    draft.v6Finance ?? newFinance(),
+                    role,
+                    actor,
+                    {
+                      type: 'receipt-cash',
+                      key: selected,
+                      suspense: !!selectedUnknown,
+                      account: field(f, 'account'),
+                      amount: value,
+                      date: field(f, 'date'),
+                      reference: field(f, 'reference'),
+                      note: field(f, 'note'),
+                    },
+                    new Date().toISOString(),
+                  );
+                })
+              }
+            >
+              <label>
+                حساب الاستلام
+                <select name="account" required>
+                  <option value="">اختر حساباً</option>
+                  {funds.accounts
+                    .filter((a) => !a.archived)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                المبلغ
+                <input name="amount" required inputMode="decimal" />
+              </label>
+              <label>
+                التاريخ
+                <input name="date" type="date" required defaultValue={today} />
+              </label>
+              <label>
+                مرجع فريد
+                <input name="reference" required />
+              </label>
+              <label>
+                الدافع وطريقة الدفع
+                <input name="note" required />
+              </label>
+            </Form>
+            {receipt?.expected === null &&
+              role === 'ADMIN' &&
+              (funds.unspecifiedApprovals?.[selected] ? (
+                <p>معتمد مالياً</p>
+              ) : (
+                <Form
+                  label="اعتماد إيصال غير محدد القيمة"
+                  submit={(f) =>
+                    commit((draft) => {
+                      if (!reviewNotes.length || paid === 0n)
+                        throw new Error(
+                          'يلزم توثيق المراجعة والاستلام الفعلي أولاً.',
+                        );
+                      draft.v6Finance = applyFinancial(
+                        draft.v6Finance ?? newFinance(),
+                        role,
+                        actor,
+                        {
+                          type: 'approve-unspecified',
+                          key: selected,
+                          note: field(f, 'note'),
+                        },
+                        new Date().toISOString(),
+                      );
+                    })
+                  }
+                >
+                  <label>
+                    سبب الاعتماد
+                    <input name="note" required />
+                  </label>
+                </Form>
+              ))}
+          </section>
         )}
         <Grid
           head={[
@@ -877,33 +1051,45 @@ export default function Institution() {
           head={['المراجع', 'الوقت', 'الملاحظة']}
           rows={reviewNotes.map((r) => [r.actor, r.at, r.note])}
         />
-        {accountant && !locked && (
-          <Form
-            label="حفظ ملاحظة المحاسب"
-            submit={(f) =>
-              commit((draft) => {
-                const reviewed = apply(
-                  draft,
-                  'ACCOUNTANT',
-                  {
-                    type: 'receipt-review',
-                    key: selected,
-                    note: field(f, 'note'),
-                  },
-                  new Date().toISOString(),
-                  'المحاسب',
-                );
-                draft.receiptReviews = reviewed.receiptReviews ?? {};
-                draft.history = reviewed.history;
-              })
-            }
-          >
-            <label>
-              ملاحظة المحاسب
-              <input name="note" required />
-            </label>
-          </Form>
-        )}
+        {(accountant ||
+          (role === 'OPERATIONS' && receipt?.expected === null)) &&
+          !locked && (
+            <Form
+              label="حفظ ملاحظة المحاسب"
+              submit={(f) =>
+                commit((draft) => {
+                  if (role === 'OPERATIONS') {
+                    const note = field(f, 'note').trim();
+                    if (!note) throw new Error('أدخل ملاحظة.');
+                    ((draft.receiptReviews ??= {})[selected] ??= []).push({
+                      actor,
+                      at: new Date().toISOString(),
+                      note,
+                    });
+                    return;
+                  }
+                  const reviewed = apply(
+                    draft,
+                    'ACCOUNTANT',
+                    {
+                      type: 'receipt-review',
+                      key: selected,
+                      note: field(f, 'note'),
+                    },
+                    new Date().toISOString(),
+                    actor,
+                  );
+                  draft.receiptReviews = reviewed.receiptReviews ?? {};
+                  draft.history = reviewed.history;
+                })
+              }
+            >
+              <label>
+                ملاحظة المحاسب
+                <input name="note" required />
+              </label>
+            </Form>
+          )}
       </section>
     );
   };
@@ -935,7 +1121,14 @@ export default function Institution() {
     );
   };
   return (
-    <div className="v5-shell" dir="rtl">
+    <div
+      className={
+        'v5-shell' +
+        (dark ? ' v6-dark' : '') +
+        (collapsed ? ' v6-collapsed' : '')
+      }
+      dir="rtl"
+    >
       <aside>
         <div className="v5-brand">
           <span aria-hidden>▤</span>
@@ -945,42 +1138,183 @@ export default function Institution() {
           </div>
         </div>
         <nav aria-label="التنقل الرئيسي">
-          {nav.map(([id, label, icon]) => (
-            <button
-              key={id}
-              aria-current={page === id ? 'page' : undefined}
-              onClick={() => go(id)}
-            >
-              <span aria-hidden>{icon}</span>
-              {label}
-            </button>
-          ))}
+          {(
+            [
+              ['الرئيسية', ['dashboard']],
+              ['إدارة الإيصالات', ['months', 'receipts', 'finance', 'unknown']],
+              [
+                'الإدارة المالية',
+                [
+                  'treasury',
+                  'income',
+                  'expenses',
+                  'positions',
+                  'projects',
+                  'assets',
+                  'periods',
+                  'reports',
+                  'archive',
+                ],
+              ],
+              ['الإدارة', ['users', 'audit', 'settings']],
+            ] as [string, Page[]][]
+          ).map(([label, ids]) => {
+            const links = ids.flatMap((id) => {
+              if (id === 'users' && role !== 'ADMIN') return [];
+              if (
+                role === 'OPERATIONS' &&
+                ![
+                  'dashboard',
+                  'months',
+                  'receipts',
+                  'unknown',
+                  'settings',
+                ].includes(id)
+              )
+                return [];
+              const item = nav.find(([key]) => key === id)!;
+              return [
+                <button
+                  key={id}
+                  aria-current={page === id ? 'page' : undefined}
+                  onClick={() => go(id)}
+                >
+                  <span aria-hidden>{item[2]}</span>
+                  {item[1]}
+                </button>,
+              ];
+            });
+            return links.length ? (
+              <details key={label} open>
+                <summary>{label}</summary>
+                {links}
+              </details>
+            ) : null;
+          })}
         </nav>
-        <footer>نموذج V5 · بيانات اصطناعية</footer>
+        <footer>نموذج V6 · بيانات اصطناعية</footer>
       </aside>
       <main className="v5-content">
         <header className="v5-top">
+          <button
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? 'فتح القائمة' : 'طي القائمة'}
+          </button>
+          <form
+            className="v5-inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              go('receipts');
+              setQuery(searchText.trim());
+            }}
+          >
+            <input
+              aria-label="بحث سريع في الإيصالات"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="رقم الإيصال أو اسم المتبرع"
+            />
+            <button>بحث</button>
+          </form>
           <div>
             <small>مساحة المؤسسة</small>
             <h1>{nav.find(([id]) => id === page)?.[1]}</h1>
           </div>
-          <label className="v5-field">
-            الدور التجريبي
-            <select
-              value={role}
-              onChange={(e) => {
-                setRole(e.target.value as InstitutionRole);
-                clear();
-              }}
-            >
-              {Object.entries(roles).map(([id, text]) => (
-                <option key={id} value={id}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="v5-inline">
+            <button onClick={() => setProfile(!profile)}>
+              {activeUser.display} · {roleLabels[role]}
+            </button>
+            <button onClick={() => setNotifications(!notifications)}>
+              التنبيهات ({unread.length})
+            </button>
+            <button onClick={logout}>تسجيل الخروج</button>
+          </div>
         </header>
+        {profile && <PasswordPanel temporary={false} save={password} />}
+        {notifications && (
+          <section className="v5-panel">
+            <h3>نتائج الإيصالات الواردة · محاكاة</h3>
+            <button
+              onClick={() =>
+                commit((draft) => {
+                  (draft.v6Read ??= {})[actor] = events.map(
+                    (e) => e.payload.operationId,
+                  );
+                })
+              }
+            >
+              تحديد الكل كمقروء
+            </button>
+            <Grid
+              head={['الإيصال', 'الحالة', 'تاريخ الإرسال', 'القراءة']}
+              rows={[...events].reverse().map((e) => [
+                <button
+                  onClick={() => {
+                    go(e.official ? 'receipts' : 'unknown');
+                    setSelected(
+                      e.official
+                        ? 'receipt:' + e.payload.receiptNumber
+                        : 'unknown:' + e.payload.operationId,
+                    );
+                    commit((draft) => {
+                      const read = (draft.v6Read ??= {})[actor] ?? [];
+                      (draft.v6Read ??= {})[actor] = [
+                        ...new Set([...read, e.payload.operationId]),
+                      ];
+                    });
+                  }}
+                >
+                  {e.payload.receiptNumber}
+                </button>,
+                outcomes[e.payload.outcome],
+                e.payload.submittedAt,
+                unread.includes(e) ? 'جديد' : 'مقروء',
+              ])}
+            />
+          </section>
+        )}
+        {role !== 'OPERATIONS' &&
+          [
+            'positions',
+            'projects',
+            'assets',
+            'treasury',
+            'income',
+            'expenses',
+            'periods',
+            'reports',
+            'audit',
+          ].includes(page) && (
+            <FinancePanel
+              key={page}
+              view={page}
+              data={funds}
+              role={role}
+              today={today}
+              fail={(value) => notify(value, true)}
+              run={(command) => {
+                commit((draft) => {
+                  draft.v6Finance = applyFinancial(
+                    draft.v6Finance ?? newFinance(),
+                    role,
+                    actor,
+                    command,
+                    new Date().toISOString(),
+                  );
+                });
+              }}
+            />
+          )}
+        {page === 'users' && role === 'ADMIN' && (
+          <UsersPanel
+            users={data.v6Users ?? []}
+            current={actor}
+            save={saveUser}
+            fail={(value) => notify(value, true)}
+          />
+        )}
         {feedback.message && (
           <p
             className={'v5-message ' + (feedback.error ? 'v5-error' : '')}
@@ -1001,7 +1335,37 @@ export default function Institution() {
               </div>
               {monthSelect}
             </section>
-            <Insights s={s} choose={choose} />
+            {role === 'OPERATIONS' ? (
+              <p>
+                {s.rows.length} إيصال رسمي · {s.open.length} مفتوح
+              </p>
+            ) : (
+              <>
+                <p>
+                  رصيد الحسابات:{' '}
+                  {money(
+                    funds.accounts.reduce(
+                      (total, a) => total + balance(funds, a.id),
+                      0n,
+                    ),
+                  )}{' '}
+                  ج.م · الاعتمادات المعلقة:{' '}
+                  {funds.records.filter((r) => r.state === 'PENDING').length}
+                </p>
+                <Insights s={s} choose={choose} />
+              </>
+            )}
+            {canEdit && (
+              <button
+                className="v5-primary"
+                onClick={() => {
+                  pickMonth(month);
+                  setImporting(true);
+                }}
+              >
+                استيراد Excel الرسمي
+              </button>
+            )}
             <button className="v5-primary" onClick={() => pickMonth(month)}>
               فتح السجل الشهري
             </button>
@@ -1030,7 +1394,7 @@ export default function Institution() {
               <div className="v5-inline v5-between">
                 <h2>{monthLabel(month)}</h2>
                 <div className="v5-inline">
-                  {canEdit && !isClosed && (
+                  {canEdit && (
                     <button
                       className="v5-primary"
                       onClick={() => setImporting(!importing)}
@@ -1051,6 +1415,7 @@ export default function Institution() {
                   actor={role}
                   today={today}
                   month={month}
+                  groupByDelivery
                   run={importOfficial}
                 />
               )}
@@ -1137,8 +1502,32 @@ export default function Institution() {
         {page === 'settings' && (
           <section className="v5-panel">
             <h2>إعدادات المؤسسة</h2>
+            <button
+              onClick={() => {
+                localStorage.setItem(
+                  'receipt-v6-theme',
+                  dark ? 'light' : 'dark',
+                );
+                setDark(!dark);
+              }}
+            >
+              {dark ? 'الوضع الفاتح' : 'الوضع الداكن'}
+            </button>
             {role === 'ADMIN' ? (
               <>
+                <button
+                  onClick={() =>
+                    void nativeFiles()
+                      .save('json', new TextEncoder().encode(encode(data)))
+                      .then((saved) => {
+                        if (saved)
+                          notify('حُفظت نسخة محلية تحتوي على بيانات النموذج.');
+                      })
+                      .catch((error: unknown) => notify(String(error), true))
+                  }
+                >
+                  حفظ نسخة احتياطية محلية
+                </button>
                 <Form
                   label="حفظ اسم المؤسسة"
                   submit={(f) =>
@@ -1155,60 +1544,6 @@ export default function Institution() {
                       defaultValue={data.institution}
                       required
                     />
-                  </label>
-                </Form>
-                <h3>المستخدمون المصرح لهم · محاكاة</h3>
-                <Grid
-                  head={['الاسم', 'الدور', 'الحالة']}
-                  rows={data.accounts
-                    .filter((a) => a.role in roles)
-                    .map((a) => [
-                      a.name,
-                      roles[a.role as InstitutionRole],
-                      <button
-                        onClick={() =>
-                          commit((draft) => {
-                            const user = draft.accounts.find(
-                              (entry) => entry.id === a.id,
-                            )!;
-                            user.enabled = !user.enabled;
-                          })
-                        }
-                      >
-                        {a.enabled ? 'نشط · تعطيل' : 'معطل · تفعيل'}
-                      </button>,
-                    ])}
-                />
-                <Form
-                  label="إضافة مستخدم تجريبي"
-                  submit={(f) =>
-                    commit((draft) => {
-                      const name = field(f, 'name').trim(),
-                        access = field(f, 'role') as InstitutionRole;
-                      if (!name || !(access in roles))
-                        throw new Error('حدد الاسم والدور.');
-                      draft.accounts.push({
-                        id: crypto.randomUUID(),
-                        name,
-                        role: access,
-                        enabled: true,
-                      });
-                    })
-                  }
-                >
-                  <label>
-                    اسم المستخدم
-                    <input name="name" required />
-                  </label>
-                  <label>
-                    الدور
-                    <select name="role">
-                      {Object.entries(roles).map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
                   </label>
                 </Form>
                 <details>
@@ -1231,34 +1566,6 @@ export default function Institution() {
                       />
                     </label>
                   </div>
-                  <button
-                    className="v5-danger"
-                    onClick={() => setConfirm('reset')}
-                  >
-                    إعادة ضبط البيانات التجريبية
-                  </button>
-                  {confirm === 'reset' && (
-                    <div className="v5-note">
-                      سيحل سجل اصطناعي جديد محل سجل الاختبار المحلي.{' '}
-                      <button
-                        className="v5-danger"
-                        onClick={() => {
-                          try {
-                            const demo = fixtures(today);
-                            persist(demo);
-                            setModel(demo);
-                            clear();
-                            notify('أعيد ضبط بيانات النموذج.');
-                          } catch (e) {
-                            notify(String(e), true);
-                          }
-                        }}
-                      >
-                        تأكيد إعادة الضبط
-                      </button>
-                      <button onClick={() => setConfirm('')}>إلغاء</button>
-                    </div>
-                  )}
                 </details>
               </>
             ) : (

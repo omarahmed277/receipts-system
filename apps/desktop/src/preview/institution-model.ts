@@ -109,14 +109,15 @@ export function applyIncoming(
   const month = receipt
     ? receiptDate(model, receipt).slice(0, 7)
     : payload.submittedAt.slice(0, 7);
-  assertMutable(model, month);
+  if (!model.v6Users) assertMutable(model, month);
   if (
     receipt &&
-    model.reports.some(
-      (report) =>
-        report.status === 'APPROVED' &&
-        report.lines.some((line) => line.number === receipt.number),
-    )
+    (model.v6Finance?.unspecifiedApprovals?.['receipt:' + receipt.number] ||
+      model.reports.some(
+        (report) =>
+          report.status === 'APPROVED' &&
+          report.lines.some((line) => line.number === receipt.number),
+      ))
   )
     throw new Error(
       'للإيصال تاريخ مالي معتمد. التعديل معلق لحين اعتماد سياسة التصحيح.',

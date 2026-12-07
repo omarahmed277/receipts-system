@@ -2,7 +2,7 @@
 
 ## Windows prototype for owner testing
 
-Launch `apps/desktop/release-prototype-v5/win-unpacked/ReceiptPrototype.exe` or run `pnpm.cmd dev:desktop:preview` from the repository root. The V5 institution-only prototype runs offline. The [owner testing guide](docs/deployment/WINDOWS_V5_OWNER_GUIDE.md) includes synthetic workbooks and the monthly reconciliation walkthrough. Production integration and Android development remain at the owner approval gate.
+Launch `apps/desktop/release-prototype-v6/win-unpacked/ReceiptPrototype.exe` or run `pnpm.cmd dev:desktop:preview` from the repository root. The offline V6 build is a partial prototype. The [owner testing guide](docs/deployment/V6_OWNER_TESTING_GUIDE.md) includes login instructions, synthetic workbooks and the implemented workflows. Production integration and Android development remain at the owner approval gate.
 
 ## Historical foundation
 

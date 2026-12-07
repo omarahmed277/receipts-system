@@ -16,3 +16,19 @@ Desktop UX accepts ADMIN, EMPLOYEE and ACCOUNTANT. Android UX accepts SUPERVISOR
 ## V4.2 staged permissions
 
 EMPLOYEE receives cash or physical receipts only with separately assigned `cash_settlement.receive` or `physical_receipt.receive`. The Phase 1 capability grant RPC cannot issue these grants. ACCOUNTANT reviews cash and the report. ADMIN or ACCOUNTANT records attributed commission overrides. Only ADMIN can approve or reopen a report under the required safeguards. The staged routines are private. Correction resubmission is staged for the original reporting user with current assignment scope. Public capability administration remains pending.
+
+## V6 offline prototype
+
+| Access                                       | Institution Admin | Accountant | Operations Officer     |
+| -------------------------------------------- | ----------------- | ---------- | ---------------------- |
+| Official Excel import                        | Yes               | View       | Yes                    |
+| Receipt cash and physical receiving          | Yes               | Cash       | Yes                    |
+| Receipt financial notes                      | View              | Yes        | Unspecified value only |
+| Treasury, movements and draft records        | Yes               | Yes        | Restricted             |
+| Account creation, disable and local reset    | Yes               | Restricted | Restricted             |
+| Final expense and unspecified-value approval | Yes               | Restricted | Restricted             |
+| Accounting period review                     | Restricted        | Yes        | Restricted             |
+| Accounting close                             | Yes               | Restricted | Restricted             |
+| Reopening with reason                        | Yes               | Yes        | Restricted             |
+
+The matrix below describes the preserved Supabase-era architecture. The V6 mode runs against the local prototype ledger.

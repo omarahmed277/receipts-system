@@ -129,6 +129,9 @@ export interface Rule {
   value: string;
 }
 export interface Model {
+  v6Finance?: import('./v6-finance').Finance;
+  v6Users?: import('./v6-auth').LocalUser[];
+  v6Read?: Record<string, string[]>;
   institutionV5?: V5Ledger;
   sources?: Record<string, { name: string; bytes: string }>;
   unidentified?: ReportedResult[];

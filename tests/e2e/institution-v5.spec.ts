@@ -14,7 +14,10 @@ const sample = (name: string) =>
 test('institution V5 imports, reconciles, reviews, exports and restarts offline', async ({
   playwright,
 }, testInfo) => {
-  test.skip(!packaged, 'Pass the path to the packaged V5 application.');
+  test.skip(
+    !packaged || process.env.RECEIPT_V6_E2E === '1',
+    'Requires the historical V5 executable.',
+  );
   test.setTimeout(120_000);
   const profile = testInfo.outputPath('institution-profile');
   await mkdir(profile, { recursive: true });

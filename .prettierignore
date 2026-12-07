@@ -7,3 +7,5 @@ dist-electron/
 test-results/
 playwright-report/
 docs/Receipt_System_V4_Master_Report.md
+docs/requirements/V6_MASTER_REQUIREMENTS.md
+release-prototype-v6/

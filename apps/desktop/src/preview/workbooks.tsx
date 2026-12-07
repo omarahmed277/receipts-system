@@ -148,6 +148,7 @@ export function WorkbookImport({
   role,
   actor,
   month,
+  groupByDelivery = false,
   run,
 }: {
   model: Model;
@@ -155,6 +156,7 @@ export function WorkbookImport({
   role: Role;
   actor: string;
   month?: string;
+  groupByDelivery?: boolean;
   run: (actions: Action[], newBatch?: boolean) => boolean;
 }) {
   const [mode, setMode] = useState<'official' | 'results'>(
@@ -223,7 +225,12 @@ export function WorkbookImport({
       issue = 'رقم رسمي مستخدم';
     else if (mode === 'official' && amount && !decimal.test(amount))
       issue = 'مبلغ رسمي غير صالح';
-    else if (mode === 'official' && month && !delivery.startsWith(month + '-'))
+    else if (
+      mode === 'official' &&
+      month &&
+      !groupByDelivery &&
+      !delivery.startsWith(month + '-')
+    )
       issue = 'تاريخ التسليم خارج الشهر المحدد';
     else if (
       mode === 'official' &&
@@ -549,6 +556,22 @@ export function WorkbookImport({
             {prepared.length} صف · {prepared.filter((r) => r.issue).length} خطأ
             · معاينة أول 50 صفاً
           </p>
+          {groupByDelivery && (
+            <p>
+              التجميع حسب تاريخ تسليمة:{' '}
+              {Object.entries(
+                prepared
+                  .filter((r) => !r.issue)
+                  .reduce<Record<string, number>>((totals, r) => {
+                    const key = r.delivery.slice(0, 7);
+                    totals[key] = (totals[key] ?? 0) + 1;
+                    return totals;
+                  }, {}),
+              )
+                .map(([key, count]) => key + ' (' + count + ')')
+                .join(' · ')}
+            </p>
+          )}
           <div className="table-scroll">
             <table>
               <thead>
