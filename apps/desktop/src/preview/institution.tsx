@@ -22,7 +22,7 @@ import {
 } from './v6-panels';
 import { apply, outcomes, type Action, type Model } from './model';
 import { encode, load, nativeFiles, persist } from './storage';
-import { registerRows, sum } from './register';
+import { registerRows, subtract, sum } from './register';
 import {
   assertMutable,
   localToday,
@@ -34,6 +34,9 @@ import { monthlySheets, statuses, unidentified } from './monthly';
 import { WorkbookImport, workbookBytes } from './workbooks';
 import { parseIncomingWorkbook } from './incoming-workbook';
 import './institution.css';
+import './premium.css';
+import { BarChart, DataTable as Grid, Drawer, MetricCard } from './premium';
+import type { Finance, FinancialCommand } from './v6-finance';
 
 const nav = [
   ['positions', 'المستحقات والالتزامات', '◨'],
@@ -85,31 +88,6 @@ type Row = ReturnType<typeof registerRows>[number];
 type Summary = ReturnType<typeof monthSummary>;
 const collate = new Intl.Collator('ar-EG', { numeric: true });
 
-function Grid({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
-  return (
-    <div className="v5-table">
-      <table>
-        <thead>
-          <tr>
-            {head.map((h) => (
-              <th key={h}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((value, j) => (
-                <td key={j}>{value ?? '—'}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!rows.length && <p className="v5-empty">لا توجد سجلات في هذا العرض.</p>}
-    </div>
-  );
-}
 function Form({
   children,
   label,
@@ -232,6 +210,199 @@ function Insights({
     </div>
   );
 }
+function Dashboard({
+  person,
+  period,
+  summary: s,
+  financial,
+  month,
+  funds,
+  events,
+  openRecord,
+  navigate,
+  choose,
+  openMonth,
+  importWorkbook,
+}: {
+  person: string;
+  period: string;
+  summary: Summary;
+  financial: boolean;
+  month: string;
+  funds: Finance;
+  events: NonNullable<Model['institutionV5']>['updates'];
+  openRecord: (key: string) => void;
+  navigate: (page: Page) => void;
+  choose: (tab: Tab, status?: string) => void;
+  openMonth: () => void;
+  importWorkbook?: () => void;
+}) {
+  const posted = funds.movements.filter((m) => m.date.startsWith(month));
+  const total = (kind: string) =>
+    posted
+      .filter((m) => m.kind === kind)
+      .reduce((n, m) => n + cents(m.amount), 0n);
+  const income = total('INCOME'),
+    expenses = total('EXPENSE');
+  const count = (status: string) =>
+    s.rows.filter((r) => r.receipt.outcome === status).length;
+  const latest = [...events]
+    .sort((a, b) => b.payload.submittedAt.localeCompare(a.payload.submittedAt))
+    .slice(0, 5);
+  return (
+    <>
+      <section className="v5-hero">
+        <div>
+          <h2>مرحباً، {person}</h2>
+          <p>ملخص المؤسسة لشهر {period}</p>
+        </div>
+        <div className="v5-inline">
+          {importWorkbook && (
+            <button className="v5-primary" onClick={importWorkbook}>
+              استيراد Excel الرسمي
+            </button>
+          )}
+          <button onClick={openMonth}>فتح السجل الشهري</button>
+        </div>
+      </section>
+      <div className="premium-metrics">
+        {financial && (
+          <>
+            <MetricCard
+              label="رصيد الحسابات"
+              icon="▤"
+              tone="teal"
+              value={money(
+                funds.accounts.reduce((n, a) => n + balance(funds, a.id), 0n),
+              )}
+              detail="ج.م · يشمل الأموال المعلّقة"
+              onClick={() => navigate('treasury')}
+            />
+            <MetricCard
+              label="الإيرادات المحصّلة"
+              icon="↑"
+              tone="green"
+              value={money(income)}
+              detail="ج.م · خلال الفترة"
+              onClick={() => navigate('income')}
+            />
+            <MetricCard
+              label="المصروفات المدفوعة"
+              icon="↓"
+              tone="rose"
+              value={money(expenses)}
+              detail="ج.م · خلال الفترة"
+              onClick={() => navigate('expenses')}
+            />
+            <MetricCard
+              label="رصيد التحصيل"
+              icon="≋"
+              tone="sky"
+              value={s.outstanding}
+              detail="ج.م · الإيصالات المعروفة"
+              onClick={() => choose('summary')}
+            />
+            <MetricCard
+              label="اعتمادات معلّقة"
+              icon="◷"
+              tone="amber"
+              value={
+                funds.records.filter(
+                  (r) => r.state === 'PENDING' && r.date.startsWith(month),
+                ).length
+              }
+              onClick={() => navigate('expenses')}
+            />
+          </>
+        )}
+        <MetricCard
+          label="الإيصالات الرسمية"
+          icon="▦"
+          tone="sky"
+          value={s.rows.length}
+          detail={s.open.length + ' مفتوح · ' + s.differences.length + ' بفروق'}
+          onClick={() => choose('receipts')}
+        />
+        {!financial && (
+          <MetricCard
+            label="إيصالات مفتوحة"
+            icon="◷"
+            tone="amber"
+            value={s.open.length}
+            onClick={() => choose('receipts', 'OPEN')}
+          />
+        )}
+      </div>
+      <div className="premium-split">
+        {financial && (
+          <BarChart
+            title="الإيرادات مقابل المصروفات"
+            currency
+            data={[
+              { label: 'إيرادات محصّلة', value: income, tone: 'green' },
+              { label: 'مصروفات مدفوعة', value: expenses, tone: 'rose' },
+            ]}
+          />
+        )}
+        <BarChart
+          title="توزيع حالات الإيصالات"
+          data={Object.entries(outcomes).map(([key, label]) => ({
+            label,
+            value: BigInt(count(key)),
+            tone:
+              key === 'COLLECTED'
+                ? 'green'
+                : key === 'CANCELLED'
+                  ? 'rose'
+                  : key === 'DEFERRED'
+                    ? 'amber'
+                    : 'sky',
+          }))}
+        />
+        <section className="v5-panel">
+          <h3>آخر تحديثات الإيصالات</h3>
+          {latest.length ? (
+            <ul className="premium-feed">
+              {latest.map(({ payload: p, official }) => (
+                <li key={p.operationId}>
+                  <button
+                    className="v5-link"
+                    onClick={() =>
+                      openRecord(
+                        official
+                          ? 'receipt:' + p.receiptNumber
+                          : 'unknown:' + p.operationId,
+                      )
+                    }
+                  >
+                    <bdi>{p.receiptNumber}</bdi>
+                  </button>
+                  <Pill status={p.outcome} />
+                  <time>{p.submittedAt.slice(0, 10)}</time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="v5-empty">لا توجد تحديثات محاكاة في هذه الفترة.</p>
+          )}
+        </section>
+        {financial && (
+          <section className="v5-panel">
+            <h3>آخر الحركات المالية</h3>
+            <Grid
+              head={['المرجع', 'التاريخ', 'المبلغ']}
+              rows={[...posted]
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .slice(0, 5)
+                .map((m) => [m.reference, m.date, amount(m.amount)])}
+            />
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
 export default function Institution() {
   const today = localToday();
   const [initial] = useState(() => {
@@ -293,6 +464,13 @@ export default function Institution() {
   const [tab, setTab] = useState<Tab>('receipts');
   const [query, setQuery] = useState(''),
     [filter, setFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [monthOnly, setMonthOnly] = useState(false);
+  const [confirmation, setConfirmation] = useState<FinancialCommand | null>(
+    null,
+  );
+  const [sortReconciliation, setSortReconciliation] = useState(false);
   const [selected, setSelected] = useState(''),
     [offset, setOffset] = useState(0);
   const [importing, setImporting] = useState(false);
@@ -375,6 +553,9 @@ export default function Institution() {
   );
   const reviewNotes = data.receiptReviews?.[selected] ?? [];
   const clear = () => {
+    setMonthOnly(false);
+    setDateFrom('');
+    setDateTo('');
     setQuery('');
     setFilter('');
     setSelected('');
@@ -384,6 +565,17 @@ export default function Institution() {
   function go(next: Page) {
     clear();
     setPage(next);
+  }
+  function postFinancial(command: FinancialCommand) {
+    return commit((draft) => {
+      draft.v6Finance = applyFinancial(
+        draft.v6Finance ?? newFinance(),
+        role,
+        actor,
+        command,
+        new Date().toISOString(),
+      );
+    });
   }
   function pickMonth(key: string) {
     clear();
@@ -464,6 +656,7 @@ export default function Institution() {
   if (!activeUser)
     return (
       <LoginPanel
+        institution={data.institution}
         ready={!!data.v6Users}
         error={loginError}
         login={authenticate}
@@ -611,7 +804,15 @@ export default function Institution() {
   const receiptTable = (rows: Row[]) => {
     const filtered = rows.filter(
       (r) =>
-        matches(r.receipt.number, r.receipt.official?.donor) &&
+        matches(
+          r.receipt.number,
+          [r.receipt.official?.donor, r.receipt.official?.address]
+            .filter(Boolean)
+            .join(' '),
+        ) &&
+        (!dateFrom || r.date >= dateFrom) &&
+        (!dateTo || r.date <= dateTo) &&
+        (!monthOnly || r.month === month) &&
         (!filter ||
           r.receipt.outcome === filter ||
           (filter === 'OPEN' &&
@@ -627,6 +828,41 @@ export default function Institution() {
       <>
         <div className="v5-inline">
           {queryField}
+          {page === 'receipts' && (
+            <label className="v5-field">
+              الشهر المحدد
+              <input
+                type="checkbox"
+                checked={monthOnly}
+                onChange={(e) => {
+                  setMonthOnly(e.target.checked);
+                  setOffset(0);
+                }}
+              />
+            </label>
+          )}
+          <label className="v5-field">
+            تاريخ التسليم من
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setOffset(0);
+              }}
+            />
+          </label>
+          <label className="v5-field">
+            تاريخ التسليم إلى
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setOffset(0);
+              }}
+            />
+          </label>
           <label className="v5-field">
             حالة الإيصال
             <select
@@ -691,6 +927,8 @@ export default function Institution() {
     );
   };
   const finance = () => {
+    const reviewed = (r: Row) =>
+      Boolean(data.receiptReviews?.['receipt:' + r.receipt.number]?.length);
     const rows = s.primary.filter(
       (r) =>
         matches(r.receipt.number, r.receipt.official?.donor) &&
@@ -698,10 +936,49 @@ export default function Institution() {
           ? r.status === 'MATCHED'
           : filter === 'DIFF'
             ? r.status === 'SHORTAGE' || r.status === 'EXCESS'
-            : true),
+            : ['MATCHED', 'SHORTAGE', 'EXCESS'].includes(filter)
+              ? r.status === filter
+              : filter === 'REVIEWED'
+                ? reviewed(r)
+                : filter === 'UNREVIEWED'
+                  ? !reviewed(r)
+                  : true),
+    );
+    if (sortReconciliation)
+      rows.sort((a, b) => {
+        const diff = subtract(a.gross ?? '0', b.gross ?? '0');
+        return diff === '0' ? 0 : diff.startsWith('-') ? -1 : 1;
+      });
+    const current = Math.min(
+      offset,
+      Math.max(0, Math.ceil(rows.length / 30) - 1),
     );
     return (
       <>
+        <div className="premium-metrics">
+          {[
+            ['MATCHED', 'مطابق', 'green'],
+            ['SHORTAGE', 'عجز', 'rose'],
+            ['EXCESS', 'زيادة', 'sky'],
+            ['UNREVIEWED', 'بانتظار المراجعة', 'amber'],
+          ].map(([key, label, tone]) => (
+            <MetricCard
+              key={key}
+              label={label!}
+              tone={tone!}
+              icon="≋"
+              value={
+                s.primary.filter((r) =>
+                  key === 'UNREVIEWED' ? !reviewed(r) : r.status === key,
+                ).length
+              }
+              onClick={() => {
+                setFilter(key!);
+                setOffset(0);
+              }}
+            />
+          ))}
+        </div>
         <div className="v5-inline">
           {queryField}
           <label className="v5-field">
@@ -710,9 +987,22 @@ export default function Institution() {
               <option value="">جميع النتائج المالية</option>
               <option value="MATCHED">الإيصالات المطابقة</option>
               <option value="DIFF">الإيصالات غير المطابقة</option>
+              <option value="SHORTAGE">عجز</option>
+              <option value="EXCESS">زيادة</option>
+              <option value="REVIEWED">تمت المراجعة</option>
+              <option value="UNREVIEWED">بانتظار المراجعة</option>
             </select>
           </label>
+          <button
+            aria-pressed={sortReconciliation}
+            onClick={() => setSortReconciliation(!sortReconciliation)}
+          >
+            ترتيب حسب الإجمالي
+          </button>
         </div>
+        <p>
+          الإجمالي المعاد · <bdi>{amount(sum(rows.map((r) => r.gross)))}</bdi>
+        </p>
         <Grid
           head={[
             'رقم الايصال',
@@ -724,19 +1014,33 @@ export default function Institution() {
             'المطابقة',
             'المراجعة',
           ]}
-          rows={rows.map((r) => [
-            receiptLink(r),
-            amount(r.receipt.expected),
-            amount(r.authorized),
-            amount(r.net),
-            amount(r.gross),
-            amount(r.difference),
-            <Pill status={r.status} />,
-            data.receiptReviews?.['receipt:' + r.receipt.number]?.length
-              ? 'تمت المراجعة'
-              : '—',
-          ])}
+          rows={rows
+            .slice(current * 30, current * 30 + 30)
+            .map((r) => [
+              receiptLink(r),
+              amount(r.receipt.expected),
+              amount(r.authorized),
+              amount(r.net),
+              amount(r.gross),
+              amount(r.difference),
+              <Pill status={r.status} />,
+              data.receiptReviews?.['receipt:' + r.receipt.number]?.length
+                ? 'تمت المراجعة'
+                : '—',
+            ])}
         />
+        <div className="v5-inline">
+          <span>{rows.length} نتيجة</span>
+          <button disabled={!current} onClick={() => setOffset(current - 1)}>
+            السابق
+          </button>
+          <button
+            disabled={(current + 1) * 30 >= rows.length}
+            onClick={() => setOffset(current + 1)}
+          >
+            التالي
+          </button>
+        </div>
       </>
     );
   };
@@ -744,6 +1048,20 @@ export default function Institution() {
     const rows = unidentified(data, s.rows, month);
     return (
       <>
+        <div className="v5-tabs">
+          <button
+            aria-pressed={filter !== 'UNSPECIFIED_EXPECTED_AMOUNT'}
+            onClick={() => setFilter('UNKNOWN_RECEIPT_NUMBER')}
+          >
+            أرقام غير موجودة · {s.unknown.length}
+          </button>
+          <button
+            aria-pressed={filter === 'UNSPECIFIED_EXPECTED_AMOUNT'}
+            onClick={() => setFilter('UNSPECIFIED_EXPECTED_AMOUNT')}
+          >
+            قيمة متوقعة غير محددة · {s.unspecified.length}
+          </button>
+        </div>
         <div className="v5-note">
           تظهر هذه المبالغ منفصلة عن المطابقة الرئيسية. اعتماد وتسوية الإيصالات
           غير المحددة بانتظار قرار المؤسسة.
@@ -1111,9 +1429,19 @@ export default function Institution() {
             onClick={() => pickMonth(key)}
           >
             <strong>{monthLabel(key)}</strong>
-            <span>{counts.get(key) ?? 0} إيصال رسمي</span>
+            <span>
+              {counts.get(key) ?? 0} إيصال رسمي ·{' '}
+              {
+                all.filter(
+                  (r) => r.month === key && r.receipt.outcome === 'COLLECTED',
+                ).length
+              }{' '}
+              محصل
+            </span>
             <small>
-              {monthState(data, key).closed ? 'مقفل' : 'السجل الشهري'}
+              {funds.periods.find((p) => p.month === key)?.state === 'CLOSED'
+                ? 'الحسابات مقفلة'
+                : 'السجل الشهري'}
             </small>
           </button>
         ))}
@@ -1176,6 +1504,17 @@ export default function Institution() {
               return [
                 <button
                   key={id}
+                  data-tone={
+                    id === 'income'
+                      ? 'green'
+                      : id === 'expenses'
+                        ? 'rose'
+                        : id === 'treasury'
+                          ? 'teal'
+                          : ['projects', 'assets'].includes(id)
+                            ? 'purple'
+                            : 'sky'
+                  }
                   aria-current={page === id ? 'page' : undefined}
                   onClick={() => go(id)}
                 >
@@ -1192,7 +1531,7 @@ export default function Institution() {
             ) : null;
           })}
         </nav>
-        <footer>نموذج V6 · بيانات اصطناعية</footer>
+        <footer>نموذج V6.1 · بيانات اصطناعية</footer>
       </aside>
       <main className="v5-content">
         <header className="v5-top">
@@ -1218,11 +1557,21 @@ export default function Institution() {
             />
             <button>بحث</button>
           </form>
-          <div>
-            <small>مساحة المؤسسة</small>
-            <h1>{nav.find(([id]) => id === page)?.[1]}</h1>
-          </div>
+          {monthSelect}
           <div className="v5-inline">
+            <button
+              aria-label="تبديل المظهر"
+              title="تبديل المظهر"
+              onClick={() => {
+                localStorage.setItem(
+                  'receipt-v6-theme',
+                  dark ? 'light' : 'dark',
+                );
+                setDark(!dark);
+              }}
+            >
+              {dark ? '☀' : '◐'}
+            </button>
             <button onClick={() => setProfile(!profile)}>
               {activeUser.display} · {roleLabels[role]}
             </button>
@@ -1232,9 +1581,17 @@ export default function Institution() {
             <button onClick={logout}>تسجيل الخروج</button>
           </div>
         </header>
+        <div className="premium-heading">
+          <div>
+            <small>
+              مساحة المؤسسة / {nav.find(([id]) => id === page)?.[1]}
+            </small>
+            <h1>{nav.find(([id]) => id === page)?.[1]}</h1>
+          </div>
+        </div>
         {profile && <PasswordPanel temporary={false} save={password} />}
         {notifications && (
-          <section className="v5-panel">
+          <Drawer title="التنبيهات" close={() => setNotifications(false)}>
             <h3>نتائج الإيصالات الواردة · محاكاة</h3>
             <button
               onClick={() =>
@@ -1252,6 +1609,7 @@ export default function Institution() {
               rows={[...events].reverse().map((e) => [
                 <button
                   onClick={() => {
+                    setNotifications(false);
                     go(e.official ? 'receipts' : 'unknown');
                     setSelected(
                       e.official
@@ -1273,7 +1631,7 @@ export default function Institution() {
                 unread.includes(e) ? 'جديد' : 'مقروء',
               ])}
             />
-          </section>
+          </Drawer>
         )}
         {role !== 'OPERATIONS' &&
           [
@@ -1295,15 +1653,18 @@ export default function Institution() {
               today={today}
               fail={(value) => notify(value, true)}
               run={(command) => {
-                commit((draft) => {
-                  draft.v6Finance = applyFinancial(
-                    draft.v6Finance ?? newFinance(),
-                    role,
-                    actor,
-                    command,
-                    new Date().toISOString(),
-                  );
-                });
+                if (
+                  [
+                    'approve',
+                    'reject',
+                    'post',
+                    'archive-account',
+                    'close-period',
+                    'reopen-period',
+                  ].includes(command.type)
+                )
+                  setConfirmation(command);
+                else postFinancial(command);
               }}
             />
           )}
@@ -1314,6 +1675,26 @@ export default function Institution() {
             save={saveUser}
             fail={(value) => notify(value, true)}
           />
+        )}
+        {confirmation && (
+          <Drawer
+            title="تأكيد العملية المالية"
+            close={() => setConfirmation(null)}
+          >
+            <p>راجع البيانات المدخلة قبل تسجيل هذا الإجراء في السجل المالي.</p>
+            <div className="v5-inline">
+              <button
+                className="v5-primary"
+                onClick={() => {
+                  postFinancial(confirmation);
+                  setConfirmation(null);
+                }}
+              >
+                تأكيد الإجراء
+              </button>
+              <button onClick={() => setConfirmation(null)}>إلغاء</button>
+            </div>
+          </Drawer>
         )}
         {feedback.message && (
           <p
@@ -1327,49 +1708,35 @@ export default function Institution() {
           </p>
         )}
         {page === 'dashboard' && (
-          <>
-            <section className="v5-hero">
-              <div>
-                <h2>حسابات {monthLabel(month)}</h2>
-                <p>الإيصالات الرسمية والمراجعة النقدية في سجل شهري واحد.</p>
-              </div>
-              {monthSelect}
-            </section>
-            {role === 'OPERATIONS' ? (
-              <p>
-                {s.rows.length} إيصال رسمي · {s.open.length} مفتوح
-              </p>
-            ) : (
-              <>
-                <p>
-                  رصيد الحسابات:{' '}
-                  {money(
-                    funds.accounts.reduce(
-                      (total, a) => total + balance(funds, a.id),
-                      0n,
-                    ),
-                  )}{' '}
-                  ج.م · الاعتمادات المعلقة:{' '}
-                  {funds.records.filter((r) => r.state === 'PENDING').length}
-                </p>
-                <Insights s={s} choose={choose} />
-              </>
+          <Dashboard
+            person={activeUser.display}
+            period={monthLabel(month)}
+            summary={s}
+            financial={role !== 'OPERATIONS'}
+            month={month}
+            funds={funds}
+            events={events.filter(
+              (e) =>
+                all.some(
+                  (r) =>
+                    r.receipt.number === e.payload.receiptNumber &&
+                    r.month === month,
+                ) ||
+                (!e.official && e.payload.submittedAt.startsWith(month)),
             )}
-            {canEdit && (
-              <button
-                className="v5-primary"
-                onClick={() => {
-                  pickMonth(month);
-                  setImporting(true);
-                }}
-              >
-                استيراد Excel الرسمي
-              </button>
-            )}
-            <button className="v5-primary" onClick={() => pickMonth(month)}>
-              فتح السجل الشهري
-            </button>
-          </>
+            openRecord={(key) => setSelected(key)}
+            navigate={go}
+            choose={choose}
+            openMonth={() => pickMonth(month)}
+            {...(canEdit
+              ? {
+                  importWorkbook: () => {
+                    pickMonth(month);
+                    setImporting(true);
+                  },
+                }
+              : {})}
+          />
         )}
         {page === 'months' && (
           <>
@@ -1455,7 +1822,6 @@ export default function Institution() {
         {(page === 'finance' || page === 'unknown') && (
           <section className="v5-panel">
             <div className="v5-inline">
-              {monthSelect}
               {page === 'finance' && (
                 <button onClick={() => choose('summary')}>ملخص الحسابات</button>
               )}
@@ -1466,7 +1832,6 @@ export default function Institution() {
         {page === 'archive' && (
           <section className="v5-panel">
             <div className="v5-inline">
-              {monthSelect}
               <button className="v5-primary" onClick={() => void saveMonthly()}>
                 تصدير Excel الشهري
               </button>
@@ -1575,7 +1940,11 @@ export default function Institution() {
             )}
           </section>
         )}
-        {(selectedRow || selectedUnknown) && details()}
+        {(selectedRow || selectedUnknown) && (
+          <Drawer title="تفاصيل الإيصال" close={() => setSelected('')}>
+            {details()}
+          </Drawer>
+        )}
       </main>
     </div>
   );

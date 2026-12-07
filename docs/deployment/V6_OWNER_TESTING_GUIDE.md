@@ -1,6 +1,6 @@
-# V6 Windows prototype owner guide
+# V6.1 Windows prototype owner guide
 
-Run `pnpm.cmd dev:desktop:preview` from the repository root. The packaged folder is `apps/desktop/release-prototype-v6/win-unpacked`. Launch `ReceiptPrototype.exe` there with its neighboring files in place.
+Run `pnpm.cmd dev:desktop:preview` from the repository root. The packaged folder is `apps/desktop/release-prototype-v6.1/win-unpacked`. Launch `ReceiptPrototype.exe` there with its neighboring files in place.
 
 | Prototype username | Prototype password   |
 | ------------------ | -------------------- |
@@ -13,6 +13,8 @@ Use disposable synthetic data only. Start by creating an opening treasury accoun
 See [traceability](../testing/V6_REQUIREMENTS_TRACEABILITY.md) for incomplete functionality and [the test report](../testing/V6_PROTOTYPE_TEST_REPORT.md) for executed checks.
 
 ## Output from the packaged Windows test
+
+See the [V6.1 visual verification](../testing/V6_1_VISUAL_VERIFICATION.md) for the current before-and-after screenshots. The links below record the earlier V6 implementation run.
 
 - [Administrator dashboard](../prototype-v6-screenshots/dashboard.png)
 - [Treasury](../prototype-v6-screenshots/treasury.png)

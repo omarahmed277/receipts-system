@@ -456,6 +456,36 @@ export function WorkbookImport({
       <p className="empty">
         استخدم بيانات اصطناعية فقط. يُقرأ المصنف محلياً على هذا الجهاز.
       </p>
+      <ol className="premium-steps" aria-label="خطوات الاستيراد">
+        {[
+          'تحميل المصنف',
+          'الورقة والأعمدة',
+          'المعاينة والتحقق',
+          'مراجعة التجميع',
+          'تأكيد الاستيراد',
+          'النتيجة',
+        ].map((label, index) => (
+          <li
+            key={label}
+            aria-current={
+              index ===
+              (message.startsWith('تم تطبيق')
+                ? 5
+                : !sheets.length
+                  ? 0
+                  : invalidMapping
+                    ? 1
+                    : prepared.some((r) => r.issue)
+                      ? 2
+                      : 4)
+                ? 'step'
+                : undefined
+            }
+          >
+            {label}
+          </li>
+        ))}
+      </ol>
       <div className="choices">
         <button className="primary" disabled={busy} onClick={() => void open()}>
           {busy ? 'جارٍ قراءة المصنف' : 'اختيار مصنف Excel'}
@@ -469,8 +499,16 @@ export function WorkbookImport({
           </button>
         )}
       </div>
-      <label className="field">
+      <label
+        className="field premium-drop"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (!busy) void pick(event.dataTransfer.files[0]);
+        }}
+      >
         ملف مصنف محلي
+        <span>اسحب ملف XLSX إلى هنا أو اختره من جهازك</span>
         <input
           type="file"
           accept=".xlsx"

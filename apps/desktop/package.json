@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.electron.json --noEmit",
     "build": "vite build && tsc -p tsconfig.electron.json",
     "package:win": "pnpm build && electron-builder --win nsis --x64",
-    "package:prototype": "vite build --mode prototype && tsc -p tsconfig.electron.json && electron-builder --dir --win --x64 --config.directories.output=release-prototype-v6 --config.productName=ReceiptPrototype --config.appId=org.receipts.prototype --config.extraMetadata.receiptPrototype=true"
+    "package:prototype": "vite build --mode prototype && tsc -p tsconfig.electron.json && electron-builder --dir --win --x64 --config.directories.output=release-prototype-v6.1 --config.productName=ReceiptPrototype --config.appId=org.receipts.prototype --config.extraMetadata.receiptPrototype=true"
   },
   "dependencies": {
     "@receipts/authentication": "workspace:*",

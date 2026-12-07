@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { fixtures } from '../../apps/desktop/src/preview/model';
 import { encode } from '../../apps/desktop/src/preview/storage';
+import { incomingHeaders } from '../../apps/desktop/src/preview/incoming-workbook';
 import {
   readWorkbook,
   workbookBytes,
@@ -15,6 +16,7 @@ test('V6 native offline sign-in, treasury and role separation', async ({
 }, info) => {
   const exe = process.env.RECEIPT_PROTOTYPE_EXE;
   test.skip(!exe || process.env.RECEIPT_V6_E2E !== '1');
+  test.setTimeout(120_000);
   const profile = info.outputPath('windows-profile');
   await mkdir(profile, { recursive: true });
   const old = encode(fixtures('2026-12-07'));
@@ -55,6 +57,32 @@ test('V6 native offline sign-in, treasury and role separation', async ({
     const page = ctx.pages()[0] ?? (await ctx.waitForEvent('page'));
     await ctx.setOffline(true);
     await expect(page).toHaveURL(/^file:/);
+    const visual = process.env.RECEIPT_VISUAL === '1';
+    const picture = async (name: string) => {
+      if (!visual) return;
+      await page.evaluate(() => window.scrollTo(0, 0));
+      for (const [width, height] of [
+        [1366, 768],
+        [1920, 1080],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        await page.screenshot({
+          path: info.outputPath(width + '-' + name + '.png'),
+          animations: 'disabled',
+        });
+      }
+    };
+    const nav = (name: string) =>
+      page
+        .getByRole('navigation', { name: 'التنقل الرئيسي' })
+        .getByRole('button', { name, exact: true });
+    await expect(
+      page.getByRole('button', { name: 'تسجيل الدخول' }),
+    ).toBeVisible();
+    await picture('01-login');
     const login = async (username: string, password: string) => {
       await page
         .getByRole('textbox', { name: 'اسم المستخدم', exact: true })
@@ -77,6 +105,12 @@ test('V6 native offline sign-in, treasury and role separation', async ({
       ),
     ).toBe(old);
     await page.screenshot({ path: info.outputPath('dashboard.png') });
+    await picture('02-admin');
+    if (process.env.RECEIPT_BASELINE_ONLY === '1') {
+      await nav('الخزائن والحسابات').click();
+      await picture('10-treasury');
+      return;
+    }
     const workbook = await workbookBytes([
       {
         name: 'اختبار',
@@ -84,6 +118,7 @@ test('V6 native offline sign-in, treasury and role separation', async ({
           ['رقم الايصال', 'اسم المتبرع', 'المبلغ', 'العنوان', 'تاريخ تسليمة'],
           ['0009910', 'حالة تجريبية', null, '', '2026-10-02'],
           ['0009911', 'حالة تجريبية', '0', '', '2026-11-03'],
+          ['0009912', 'مؤسسة الاختبار', '100', 'القاهرة', '2026-12-01'],
         ],
       },
     ]);
@@ -97,6 +132,7 @@ test('V6 native offline sign-in, treasury and role separation', async ({
       buffer: Buffer.from(workbook),
     });
     await expect(page.getByText(/2026-10 \(1\).*2026-11 \(1\)/)).toBeVisible();
+    await picture('06-import-wizard');
     await page.getByRole('button', { name: 'تطبيق الاستيراد' }).click();
     await expect
       .poll(async () => {
@@ -116,6 +152,57 @@ test('V6 native offline sign-in, treasury and role separation', async ({
         ['MONTH-2026-10', null],
         ['MONTH-2026-11', '0'],
       ]);
+    if (visual) {
+      const updates = await workbookBytes([
+        {
+          name: 'نتائج العرض',
+          rows: [
+            incomingHeaders,
+            [
+              'visual-1',
+              '0009912',
+              'COLLECTED',
+              'GROSS',
+              '100',
+              '5',
+              '2026-12-03',
+              '2026-12-04',
+              '',
+              'تحصيل تجريبي',
+              'visual',
+              '0',
+            ],
+            [
+              'visual-2',
+              '0099999',
+              'COLLECTED',
+              'GROSS',
+              '120',
+              '5',
+              '2026-12-03',
+              '2026-12-04',
+              '',
+              'إيصال غير مسجل',
+              'visual',
+              '0',
+            ],
+          ],
+        },
+      ]);
+      await nav('الإعدادات').click();
+      await page
+        .getByText('أدوات اختبار النموذج · للتطوير فقط', { exact: true })
+        .click();
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'visual-results.xlsx',
+        mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: Buffer.from(updates),
+      });
+      await expect(page.getByRole('status')).toContainText('2');
+      await nav('لوحة التحكم').click();
+      await picture('02-admin');
+    }
     await page
       .getByRole('button', { name: 'الخزائن والحسابات', exact: true })
       .click();
@@ -131,6 +218,7 @@ test('V6 native offline sign-in, treasury and role separation', async ({
       page.getByRole('cell', { name: 'خزينة اختبار', exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: info.outputPath('treasury.png') });
+    await picture('10-treasury');
     await accountForm.getByLabel('اسم الحساب').fill('محفظة اختبار');
     await accountForm.getByLabel('المبلغ بالجنيه').fill('0');
     await accountForm
@@ -216,10 +304,48 @@ test('V6 native offline sign-in, treasury and role separation', async ({
       else expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     }
     await page.screenshot({ path: info.outputPath('reports.png') });
+    await picture('16-reports');
+    if (visual) {
+      for (const [label, name] of [
+        ['الدفعات الشهرية', '05-monthly'],
+        ['جميع الإيصالات', '07-monitoring'],
+        ['المطابقة المالية', '08-reconciliation'],
+        ['الإيصالات غير المحددة', '09-unidentified'],
+        ['الإيرادات', '11-income'],
+        ['المصروفات', '12-expenses'],
+        ['المستحقات والالتزامات', '13-obligations'],
+        ['المشروعات والميزانيات', '14-projects'],
+        ['الأصول والممتلكات', '15-assets'],
+        ['المستخدمون والصلاحيات', '18-users'],
+        ['الإعدادات', '19-settings'],
+      ] as const) {
+        await nav(label).click();
+        await picture(name);
+      }
+      await page.getByRole('button', { name: /التنبيهات/ }).click();
+      await expect(
+        page.getByRole('dialog', { name: 'التنبيهات' }),
+      ).toBeVisible();
+      await picture('17-notifications');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByRole('button', { name: 'طي القائمة' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(
+        page.getByRole('navigation', { name: 'التنقل الرئيسي' }),
+      ).toBeHidden();
+      await page.getByRole('button', { name: 'فتح القائمة' }).click();
+      await page.getByRole('button', { name: 'تبديل المظهر' }).click();
+      await nav('لوحة التحكم').click();
+      await picture('20-dark');
+      await page.getByRole('button', { name: 'تبديل المظهر' }).click();
+    }
     await page
       .getByRole('button', { name: 'تسجيل الخروج', exact: true })
       .click();
     await login('accountant', 'Demo-Accounts-2026');
+    await expect(nav('الخزائن والحسابات')).toBeVisible();
+    await picture('03-accountant');
     await expect(
       page.getByRole('button', { name: 'المستخدمون والصلاحيات', exact: true }),
     ).toHaveCount(0);
@@ -234,6 +360,7 @@ test('V6 native offline sign-in, treasury and role separation', async ({
       page.getByRole('button', { name: 'الخزائن والحسابات', exact: true }),
     ).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('operations.png') });
+    await picture('04-operations');
   } finally {
     if (child.exitCode === null) {
       const done = once(child, 'exit');

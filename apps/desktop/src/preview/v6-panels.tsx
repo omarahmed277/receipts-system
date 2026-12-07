@@ -7,6 +7,7 @@ import {
   type FinancialCommand,
   type FinancialAccount,
 } from './v6-finance';
+import { BarChart, DataTable as Table, MetricCard } from './premium';
 import { workbookBytes } from './workbooks';
 import { nativeFiles } from './storage';
 import { changeSecret, type LocalUser } from './v6-auth';
@@ -81,37 +82,13 @@ function Input({
     </label>
   );
 }
-function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
-  return rows.length ? (
-    <div className="v5-table">
-      <table>
-        <thead>
-          <tr>
-            {head.map((v) => (
-              <th key={v}>{v}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>
-              {row.map((v, j) => (
-                <td key={j}>{v}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  ) : (
-    <p className="v5-empty">لا توجد سجلات.</p>
-  );
-}
 export function LoginPanel({
+  institution,
   login,
   ready,
   error,
 }: {
+  institution: string;
   login: (username: string, password: string) => Promise<void>;
   ready: boolean;
   error: string;
@@ -120,59 +97,71 @@ export function LoginPanel({
     [recover, setRecover] = useState(false);
   return (
     <main className="v6-login" dir="rtl">
-      <section className="v5-panel">
-        <h1>نظام المؤسسة المالي</h1>
-        <p>نموذج محلي · V6</p>
-        {error && <p role="alert">{error}</p>}
-        {!ready ? (
-          <p role="status">تهيئة الحسابات المحلية…</p>
-        ) : (
-          <Form
-            label="تسجيل الدخول"
-            run={async (f) => {
-              const username = field(f, 'username');
-              if (f.has('remember'))
-                localStorage.setItem('receipt-v6-remember', username);
-              else localStorage.removeItem('receipt-v6-remember');
-              await login(username, String(f.get('password') ?? ''));
-            }}
-          >
-            <Input
-              name="username"
-              label="اسم المستخدم"
-              value={localStorage.getItem('receipt-v6-remember') ?? ''}
-            />
-            <Input
-              name="password"
-              label="كلمة المرور"
-              type={visible ? 'text' : 'password'}
-            />
-            <button type="button" onClick={() => setVisible(!visible)}>
-              {visible ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-            </button>
-            <label>
-              <input
-                name="remember"
-                type="checkbox"
-                defaultChecked={!!localStorage.getItem('receipt-v6-remember')}
-              />{' '}
-              تذكر اسم المستخدم
-            </label>
-          </Form>
-        )}
-        <button onClick={() => setRecover(!recover)}>نسيت كلمة المرور</button>
-        {recover && (
-          <div className="v5-note">
-            <label>
-              البريد الإلكتروني <input type="email" />
-            </label>
-            <p>
-              إرسال البريد غير مهيّأ في النموذج المحلي. تواصل مع مدير المؤسسة
-              لإعادة التعيين.
-            </p>
+      <div className="premium-login">
+        <section className="premium-login-form">
+          <h1>تسجيل الدخول</h1>
+          <p>ادخل إلى مساحة {institution}</p>
+          {error && <p role="alert">{error}</p>}
+          {!ready ? (
+            <p role="status">تهيئة الحسابات المحلية…</p>
+          ) : (
+            <Form
+              label="تسجيل الدخول"
+              run={async (f) => {
+                const username = field(f, 'username');
+                if (f.has('remember'))
+                  localStorage.setItem('receipt-v6-remember', username);
+                else localStorage.removeItem('receipt-v6-remember');
+                await login(username, String(f.get('password') ?? ''));
+              }}
+            >
+              <Input
+                name="username"
+                label="اسم المستخدم"
+                value={localStorage.getItem('receipt-v6-remember') ?? ''}
+              />
+              <Input
+                name="password"
+                label="كلمة المرور"
+                type={visible ? 'text' : 'password'}
+              />
+              <button type="button" onClick={() => setVisible(!visible)}>
+                {visible ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+              </button>
+              <label>
+                <input
+                  name="remember"
+                  type="checkbox"
+                  defaultChecked={!!localStorage.getItem('receipt-v6-remember')}
+                />{' '}
+                تذكر اسم المستخدم
+              </label>
+            </Form>
+          )}
+          <button onClick={() => setRecover(!recover)}>نسيت كلمة المرور</button>
+          {recover && (
+            <div className="v5-note">
+              <label>
+                البريد الإلكتروني <input type="email" />
+              </label>
+              <p>
+                إرسال البريد غير مهيّأ في النموذج المحلي. تواصل مع مدير المؤسسة
+                لإعادة التعيين.
+              </p>
+            </div>
+          )}
+        </section>
+        <aside className="premium-login-art">
+          <div className="premium-illustration" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
           </div>
-        )}
-      </section>
+          <h2>{institution}</h2>
+          <p>إدارة الإيصالات والحسابات · نموذج Windows محلي</p>
+        </aside>
+      </div>
     </main>
   );
 }
@@ -339,6 +328,7 @@ export function FinancePanel({
     name: string;
     bytes: string;
   } | null>(null);
+  const [projectFilter, setProjectFilter] = useState('');
   async function pickEvidence() {
     try {
       const item = await nativeFiles().open('evidence');
@@ -398,8 +388,47 @@ export function FinancePanel({
             ),
         )
         .reduce((total, r) => total + cents(r.amount), 0n);
+    const latestBudget = data.budgets?.at(-1);
     return (
       <>
+        {!!data.projects?.length && (
+          <div className="premium-metrics">
+            {data.projects.map((p) => (
+              <MetricCard
+                key={p.id}
+                tone="purple"
+                icon="▦"
+                label={p.name}
+                value={money(
+                  actual(p.id, '', 'INCOME') - actual(p.id, '', 'EXPENSE'),
+                )}
+                detail="ج.م · صافي التنفيذ الفعلي"
+              />
+            ))}
+          </div>
+        )}
+        {latestBudget && (
+          <BarChart
+            title={'آخر ميزانية · ' + latestBudget.period}
+            currency
+            data={[
+              {
+                label: 'حد المصروفات',
+                tone: 'purple',
+                value: cents(latestBudget.limit),
+              },
+              {
+                label: 'المصروفات الفعلية',
+                tone: 'rose',
+                value: actual(
+                  latestBudget.project,
+                  latestBudget.period,
+                  'EXPENSE',
+                ),
+              },
+            ]}
+          />
+        )}
         <section className="v5-panel">
           <h3>المشروعات والأنشطة</h3>
           <Form
@@ -477,48 +506,67 @@ export function FinancePanel({
   }
   if (view === 'assets')
     return (
-      <section className="v5-panel">
-        <h3>الأصول والممتلكات</h3>
-        <p>إهلاك القسط الثابت للعرض فقط. لا ينشئ قيداً نقدياً.</p>
-        <Form
-          label="إضافة أصل"
-          run={(f) =>
-            run({
-              type: 'asset',
-              reference: field(f, 'reference'),
-              name: field(f, 'name'),
-              date: field(f, 'date'),
-              amount: field(f, 'amount'),
-              residual: field(f, 'residual'),
-              years: Number(field(f, 'years')),
-              location: field(f, 'location'),
-            })
-          }
-        >
-          <Input name="reference" label="معرف الأصل" />
-          <Input name="name" label="الاسم" />
-          {common}
-          <Input name="residual" label="القيمة المتبقية" value="0" />
-          <Input name="years" label="العمر الإنتاجي بالسنوات" type="number" />
-          <Input name="location" label="الموقع" required={false} />
-        </Form>
-        <Table
-          head={[
-            'المرجع',
-            'الأصل',
-            'التاريخ',
-            'التكلفة',
-            'الإهلاك السنوي التوضيحي',
-          ]}
-          rows={(data.assets ?? []).map((a) => [
-            a.reference,
-            a.name,
-            a.date,
-            a.cost,
-            money((cents(a.cost) - cents(a.residual)) / BigInt(a.years)),
-          ])}
-        />
-      </section>
+      <>
+        <div className="premium-metrics">
+          <MetricCard
+            tone="purple"
+            icon="◇"
+            label="الأصول المسجلة"
+            value={data.assets?.length ?? 0}
+          />
+          <MetricCard
+            tone="sky"
+            icon="▤"
+            label="إجمالي تكلفة الشراء"
+            value={money(
+              (data.assets ?? []).reduce((n, a) => n + cents(a.cost), 0n),
+            )}
+            detail="ج.م"
+          />
+        </div>
+        <section className="v5-panel">
+          <h3>الأصول والممتلكات</h3>
+          <p>إهلاك القسط الثابت للعرض فقط. لا ينشئ قيداً نقدياً.</p>
+          <Form
+            label="إضافة أصل"
+            run={(f) =>
+              run({
+                type: 'asset',
+                reference: field(f, 'reference'),
+                name: field(f, 'name'),
+                date: field(f, 'date'),
+                amount: field(f, 'amount'),
+                residual: field(f, 'residual'),
+                years: Number(field(f, 'years')),
+                location: field(f, 'location'),
+              })
+            }
+          >
+            <Input name="reference" label="معرف الأصل" />
+            <Input name="name" label="الاسم" />
+            {common}
+            <Input name="residual" label="القيمة المتبقية" value="0" />
+            <Input name="years" label="العمر الإنتاجي بالسنوات" type="number" />
+            <Input name="location" label="الموقع" required={false} />
+          </Form>
+          <Table
+            head={[
+              'المرجع',
+              'الأصل',
+              'التاريخ',
+              'التكلفة',
+              'الإهلاك السنوي التوضيحي',
+            ]}
+            rows={(data.assets ?? []).map((a) => [
+              a.reference,
+              a.name,
+              a.date,
+              a.cost,
+              money((cents(a.cost) - cents(a.residual)) / BigInt(a.years)),
+            ])}
+          />
+        </section>
+      </>
     );
   const movements = data.movements.filter(
     (m) => m.date >= from && m.date <= to,
@@ -665,7 +713,28 @@ export function FinancePanel({
   if (view === 'treasury')
     return (
       <>
+        <div className="premium-metrics">
+          {data.accounts.map((a) => (
+            <MetricCard
+              key={a.id}
+              label={a.name}
+              value={money(balance(data, a.id))}
+              tone={
+                a.kind === 'CASH'
+                  ? 'teal'
+                  : a.kind === 'BANK'
+                    ? 'sky'
+                    : 'purple'
+              }
+              icon={a.kind === 'CASH' ? '▤' : a.kind === 'BANK' ? '▥' : '◇'}
+              detail={
+                accountLabels[a.kind] + ' · ' + (a.archived ? 'مؤرشف' : 'نشط')
+              }
+            />
+          ))}
+        </div>
         <section className="v5-panel">
+          <h3>الحسابات والأرصدة الافتتاحية</h3>
           <Table
             head={[
               'الحساب',
@@ -775,6 +844,10 @@ export function FinancePanel({
               c.note,
             ])}
           />
+        </section>
+        <section className="v5-panel">
+          <h3>آخر حركات الحسابات</h3>
+          <Table head={movementHead} rows={movementRows.slice(-20).reverse()} />
         </section>
       </>
     );
@@ -954,103 +1027,178 @@ export function FinancePanel({
       </>
     );
   const kind = view === 'income' ? 'INCOME' : 'EXPENSE';
+  const shown = data.records.filter(
+    (r) =>
+      r.kind === kind &&
+      r.date >= from &&
+      r.date <= to &&
+      (!projectFilter || r.project === projectFilter),
+  );
+  const collected = shown.filter((r) => r.state === 'POSTED');
+  const total = collected.reduce((n, r) => n + cents(r.amount), 0n);
+  const categories = [...new Set(collected.map((r) => r.category))];
   return (
-    <section className="v5-panel">
-      {kind === 'EXPENSE' && (
-        <details>
-          <summary>المصروفات الشهرية المتكررة</summary>
-          <Form
-            label="إضافة جدول شهري"
-            run={(f) =>
-              run({
-                type: 'schedule',
-                name: field(f, 'name'),
-                account: field(f, 'account'),
-                category: field(f, 'category'),
-                project: field(f, 'project'),
-                amount: field(f, 'amount'),
-                next: field(f, 'next'),
-              })
-            }
-          >
-            <Input name="name" label="الاسم" />
-            {account('account', 'الحساب')}
-            {projects}
-            <Input name="category" label="الفئة" />
-            <Input name="amount" label="المبلغ" />
-            <Input
-              name="next"
-              label="الاستحقاق التالي"
-              type="date"
-              value={today}
-            />
-          </Form>
-          <Table
-            head={['الجدول', 'المبلغ', 'الاستحقاق التالي', 'المسودة']}
-            rows={(data.schedules ?? []).map((s) => [
-              s.name,
-              s.amount,
-              s.next,
-              <button
-                disabled={s.next > today}
-                onClick={() =>
-                  run({ type: 'draft-schedule', id: s.id, date: s.next })
-                }
-              >
-                توليد مسودة
-              </button>,
-            ])}
+    <>
+      <div className="v5-panel v5-inline">
+        <label className="v5-field">
+          من
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
           />
-        </details>
-      )}
-      <Form
-        label={kind === 'INCOME' ? 'تسجيل الإيراد' : 'تسجيل المصروف'}
-        run={(f) =>
-          run({
-            type: 'record',
-            kind,
-            account: field(f, 'account'),
-            date: field(f, 'date'),
-            amount: field(f, 'amount'),
-            reference: field(f, 'reference'),
-            category: field(f, 'category'),
-            project: field(f, 'project'),
-            note: field(f, 'note'),
-            ...(evidence ? { evidence } : {}),
-          })
-        }
-      >
-        {account('account', 'الحساب')}
-        {common}
-        <Input name="reference" label="مرجع فريد" />
-        <Input name="category" label="الفئة" />
-        {projects}
-        <Input name="note" label="الوصف" />
-        <button type="button" onClick={() => void pickEvidence()}>
-          {evidence ? 'استبدال المستند' : 'إرفاق مستند اختياري'}
-        </button>
-        {evidence && (
-          <>
-            <span>{evidence.name}</span>
-            <button type="button" onClick={() => setEvidence(null)}>
-              إزالة المستند من النموذج
-            </button>
-          </>
+        </label>
+        <label className="v5-field">
+          إلى
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        <label className="v5-field">
+          المشروع
+          <select
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+          >
+            <option value="">جميع المشروعات</option>
+            {data.projects?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="premium-split">
+        <div className="premium-metrics">
+          <MetricCard
+            label={kind === 'INCOME' ? 'محصّل فعلياً' : 'مدفوع فعلياً'}
+            value={money(total)}
+            tone={kind === 'INCOME' ? 'green' : 'rose'}
+            icon={kind === 'INCOME' ? '↑' : '↓'}
+            detail="ج.م"
+          />
+          <MetricCard
+            label="بانتظار الاعتماد"
+            value={shown.filter((r) => r.state === 'PENDING').length}
+            tone="amber"
+            icon="◷"
+          />
+          <MetricCard
+            label="معتمد وغير منفذ"
+            value={shown.filter((r) => r.state === 'APPROVED').length}
+            tone="sky"
+            icon="✓"
+          />
+        </div>
+        <BarChart
+          title="التوزيع حسب الفئة"
+          currency
+          data={categories.map((label) => ({
+            label,
+            tone: kind === 'INCOME' ? 'green' : 'rose',
+            value: collected
+              .filter((r) => r.category === label)
+              .reduce((n, r) => n + cents(r.amount), 0n),
+          }))}
+        />
+      </div>
+      <section className="v5-panel">
+        {kind === 'EXPENSE' && (
+          <details>
+            <summary>المصروفات الشهرية المتكررة</summary>
+            <Form
+              label="إضافة جدول شهري"
+              run={(f) =>
+                run({
+                  type: 'schedule',
+                  name: field(f, 'name'),
+                  account: field(f, 'account'),
+                  category: field(f, 'category'),
+                  project: field(f, 'project'),
+                  amount: field(f, 'amount'),
+                  next: field(f, 'next'),
+                })
+              }
+            >
+              <Input name="name" label="الاسم" />
+              {account('account', 'الحساب')}
+              {projects}
+              <Input name="category" label="الفئة" />
+              <Input name="amount" label="المبلغ" />
+              <Input
+                name="next"
+                label="الاستحقاق التالي"
+                type="date"
+                value={today}
+              />
+            </Form>
+            <Table
+              head={['الجدول', 'المبلغ', 'الاستحقاق التالي', 'المسودة']}
+              rows={(data.schedules ?? []).map((s) => [
+                s.name,
+                s.amount,
+                s.next,
+                <button
+                  disabled={s.next > today}
+                  onClick={() =>
+                    run({ type: 'draft-schedule', id: s.id, date: s.next })
+                  }
+                >
+                  توليد مسودة
+                </button>,
+              ])}
+            />
+          </details>
         )}
-      </Form>
-      <Table
-        head={[
-          'المرجع',
-          'التاريخ',
-          'المبلغ',
-          'الفئة',
-          'المستند',
-          'الحالة',
-          'الإجراء',
-        ]}
-        rows={data.records
-          .filter((r) => r.kind === kind)
-          .map((r) => [
+        <Form
+          label={kind === 'INCOME' ? 'تسجيل الإيراد' : 'تسجيل المصروف'}
+          run={(f) =>
+            run({
+              type: 'record',
+              kind,
+              account: field(f, 'account'),
+              date: field(f, 'date'),
+              amount: field(f, 'amount'),
+              reference: field(f, 'reference'),
+              category: field(f, 'category'),
+              project: field(f, 'project'),
+              note: field(f, 'note'),
+              ...(evidence ? { evidence } : {}),
+            })
+          }
+        >
+          {account('account', 'الحساب')}
+          {common}
+          <Input name="reference" label="مرجع فريد" />
+          <Input name="category" label="الفئة" />
+          {projects}
+          <Input name="note" label="الوصف" />
+          <button type="button" onClick={() => void pickEvidence()}>
+            {evidence ? 'استبدال المستند' : 'إرفاق مستند اختياري'}
+          </button>
+          {evidence && (
+            <>
+              <span>{evidence.name}</span>
+              <button type="button" onClick={() => setEvidence(null)}>
+                إزالة المستند من النموذج
+              </button>
+            </>
+          )}
+        </Form>
+        <Table
+          head={[
+            'المرجع',
+            'التاريخ',
+            'المبلغ',
+            'الفئة',
+            'المستند',
+            'الحالة',
+            'الإجراء',
+          ]}
+          rows={shown.map((r) => [
             r.reference,
             r.date,
             r.amount,
@@ -1097,7 +1245,8 @@ export function FinancePanel({
               </Form>
             ) : null,
           ])}
-      />
-    </section>
+        />
+      </section>
+    </>
   );
 }
