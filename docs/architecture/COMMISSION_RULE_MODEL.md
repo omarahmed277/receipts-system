@@ -1,0 +1,5 @@
+# Commission rule model
+
+A rule is an immutable version scoped to a collector or a collector and receipt. Percentage rules explicitly name gross or official expected amount as the basis. There is no default basis. Fixed and manual inputs are exact decimals. Cancellation and uncollected receipts have zero commission. A returned receipt without collection also has zero commission. No supervisor commission is added.
+
+The pure engine preserves the original calculated amount and uses integer arithmetic to round each receipt half up to whole EGP. Two raw amounts of 10.50 yield 11 each, so the report commission is 22. The staged evidence table stores rule, basis, original amount, rounded amount, override amount, actor, reason and final authorized amount. Authoritative overrides require ADMIN or ACCOUNTANT and a reason. The pure engine checks those fields. A staged private database command selects the latest matching receipt override or collector default and records attributed commission evidence. Rule authoring is still gated.

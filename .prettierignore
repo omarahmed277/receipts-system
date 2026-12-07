@@ -1,0 +1,9 @@
+.cache/
+pnpm-lock.yaml
+apps/mobile/android/
+release/
+dist/
+dist-electron/
+test-results/
+playwright-report/
+docs/Receipt_System_V4_Master_Report.md

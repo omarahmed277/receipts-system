@@ -1,0 +1,51 @@
+{
+  "name": "@receipts/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit",
+    "build": "vite build && tsc -p tsconfig.electron.json",
+    "package:win": "pnpm build && electron-builder --win nsis --x64",
+    "package:prototype": "vite build --mode prototype && tsc -p tsconfig.electron.json && electron-builder --dir --win --x64 --config.directories.output=release-prototype-v5 --config.productName=ReceiptPrototype --config.appId=org.receipts.prototype --config.extraMetadata.receiptPrototype=true"
+  },
+  "dependencies": {
+    "@receipts/authentication": "workspace:*",
+    "@receipts/financial-engine": "workspace:*",
+    "@receipts/ui": "workspace:*",
+    "@receipts/validation": "workspace:*",
+    "exceljs": "4.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.1"
+  },
+  "build": {
+    "appId": "org.receipts.desktop",
+    "productName": "Receipt Management",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "!node_modules/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    }
+  }
+}

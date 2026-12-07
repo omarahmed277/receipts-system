@@ -1,0 +1,45 @@
+{
+  "name": "receipt-system",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=24.11.1 <25"
+  },
+  "scripts": {
+    "dev:desktop": "pnpm --filter @receipts/desktop dev",
+    "build:desktop": "pnpm --filter @receipts/desktop build",
+    "package:desktop": "pnpm --filter @receipts/desktop package:win",
+    "dev:mobile": "pnpm --filter @receipts/mobile dev",
+    "build:mobile": "pnpm --filter @receipts/mobile build",
+    "sync:android": "pnpm --filter @receipts/mobile sync:android",
+    "open:android": "pnpm --filter @receipts/mobile open:android",
+    "add:android": "pnpm --filter @receipts/mobile add:android",
+    "build": "pnpm build:desktop && pnpm build:mobile",
+    "typecheck": "tsc -p tsconfig.json && pnpm --filter @receipts/desktop typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:supabase": "node --test tests/live/supabase.test.mjs",
+    "dev:desktop:preview": "pnpm --filter @receipts/desktop dev --preview-data",
+    "package:desktop:prototype": "pnpm --filter @receipts/desktop package:prototype"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@receipts/validation": "workspace:*",
+    "@types/node": "24.10.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

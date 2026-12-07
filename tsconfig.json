@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "apps/*/src",
+    "apps/*/*.config.ts",
+    "packages/*/src",
+    "tests",
+    "*.config.ts"
+  ],
+  "exclude": ["apps/mobile/android"]
+}

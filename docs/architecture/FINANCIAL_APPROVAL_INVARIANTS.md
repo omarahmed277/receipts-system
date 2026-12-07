@@ -1,0 +1,5 @@
+# Financial approval invariants
+
+The final command is online-only, requires an active ADMIN, and must lock against every settlement, custody, commission and revision mutation. The latest submitted revision, exact Accountant evidence, valid commission, reviewed cash, no unresolved outstanding balance or overpayment, and current physical acceptance for each cancelled or returned receipt are required. Report zero payable without artificial ledger entries.
+
+The staged implementation serializes its private operations, compares current evidence to the chosen Accountant review, and supports a zero-payable approval in the embedded test harness. The staged review checks current official revision, reported identifier discrepancies and invalid commission evidence. Exact settled collected-report approval is also exercised in embedded PostgreSQL. A broader discrepancy resolution workflow remains pending. Neither approval path is client-accessible. Concurrent and live authenticated behavior still require verification.

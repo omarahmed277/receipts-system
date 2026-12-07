@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">إدارة الإيصالات</string>
+    <string name="title_activity_main">إدارة الإيصالات</string>
+    <string name="package_name">org.receipts.collector</string>
+    <string name="custom_url_scheme">org.receipts.collector</string>
+</resources>

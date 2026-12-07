@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+@source '../../../packages/ui/src';
+
+body {
+  font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  background: #f4f7f6;
+  color: #132d28;
+}
+:focus-visible {
+  outline: 3px solid #16856c;
+  outline-offset: 3px;
+}
