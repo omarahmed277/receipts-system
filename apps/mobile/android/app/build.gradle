@@ -31,6 +31,9 @@ android {
 }
 
 dependencies {
+    // Isolated synthetic encryption evaluation; excluded from release builds.
+    debugImplementation 'net.zetetic:sqlcipher-android:4.21.0'
+    debugImplementation 'androidx.sqlite:sqlite:2.7.0'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

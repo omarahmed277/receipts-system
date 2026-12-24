@@ -2,7 +2,36 @@
 
 ## Windows prototype for owner testing
 
-Launch `apps/desktop/release-prototype-v6.1/win-unpacked/ReceiptPrototype.exe` or run `pnpm.cmd dev:desktop:preview` from the repository root. The offline V6.1 build redesigns the partial V6 prototype. The [owner testing guide](docs/deployment/V6_OWNER_TESTING_GUIDE.md) includes login instructions, synthetic workbooks and the implemented workflows. Production integration and Android development remain at the owner approval gate.
+Launch `apps/desktop/release-prototype-v6.1/win-unpacked/ReceiptPrototype.exe` or run `pnpm.cmd dev:desktop:preview` from the repository root. The offline V6.1 build redesigns the partial V6 prototype. The [owner testing guide](docs/deployment/V6_OWNER_TESTING_GUIDE.md) includes login instructions, synthetic workbooks and the implemented workflows. Production integration remains at the owner approval gate.
+
+## Android collector: synthetic local development
+
+Continue in the existing `apps/mobile` Capacitor Android project. The collector repository, SQLCipher integration, synthetic accounts and device-credential fixture are **debug-only**. The accepted prototype is for synthetic data; the release build is not a production-ready offline collector. Supabase synchronization and Windows integration are assigned separately and are not enabled by these steps. Preserve existing app data, pending events, staged edits and recovery copies; do not wipe an emulator to run tests.
+
+Prerequisites: Node.js `>=24.11.1 <25`, Corepack with pinned pnpm `10.32.1`, Android Studio, Android SDK platform 37 and Platform Tools, and a compatible Gradle JDK (the existing setup used Android Studio's bundled JBR). The existing Gradle wrapper pins Gradle 9.8.2; minimum supported Android API is 26. Configure `ANDROID_HOME` or the Android project’s local SDK settings on your own machine; do not commit local SDK paths, credentials or signing material.
+
+From the repository root in PowerShell:
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm typecheck
+corepack pnpm lint
+corepack pnpm test
+corepack pnpm sync:android
+Set-Location apps/mobile/android
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb devices -l
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+`install -r` updates the installed package without requesting data clearance. Use an authorized emulator or test device with synthetic data and a screen lock. Android instrumentation may restart the app and require device-credential confirmation again. For an isolated targeted run:
+
+```powershell
+adb shell am instrument -w -e class 'org.receipts.collector.SyntheticDraftCorrectionTest,org.receipts.collector.SyntheticRemittanceDraftTest,org.receipts.collector.SyntheticRemittanceEligibilityTest,org.receipts.collector.SyntheticStagingTest' org.receipts.collector.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The integration and crash-test classes have special setup or deliberate process-kill steps; read the [acceptance report](docs/testing/ANDROID_ACCEPTANCE_TEST_REPORT.md) before running them. The [developer handoff](docs/mobile/ANDROID_DEVELOPER_HANDOFF.md) documents the local repository and outbox contracts; the [release security plan](docs/mobile/ANDROID_RELEASE_SECURITY_PLAN.md) records key protection, recovery and production blockers. A local intent means “saved on device, awaiting sending,” not institution delivery.
 
 ## Historical foundation
 

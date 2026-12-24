@@ -12,6 +12,29 @@ export function isSubmissionEligible(outcome: CollectionOutcome) {
   );
 }
 
+/** Mobile selection is provisional; final physical custody is an institution decision. */
+export function isLocalRemittanceEligible(input: {
+  outcome: CollectionOutcome;
+  financiallyValid: boolean;
+  fullyCollected: boolean;
+  unresolvedDiscrepancy: boolean;
+  activeClaim: boolean;
+  hasUncommittedEdit: boolean;
+}) {
+  if (
+    input.activeClaim ||
+    input.hasUncommittedEdit ||
+    input.unresolvedDiscrepancy ||
+    !input.financiallyValid
+  )
+    return false;
+  return (
+    input.outcome === 'CANCELLED' ||
+    input.outcome === 'RETURNED' ||
+    (input.outcome === 'COLLECTED' && input.fullyCollected)
+  );
+}
+
 /** Caller supplies the organization's calendar date. The result has no lifecycle side effects. */
 export function collectionTiming(
   startsOn: string,
@@ -82,6 +105,27 @@ export function roundCommissionEGP(value: string): string {
   const amount = parse(value);
   if (amount < 0n) throw new Error('Negative commission');
   return ((amount + scale / 2n) / scale).toString();
+}
+
+/** Collector-reported values only; this does not authorize or round commission. */
+export function calculateProvisionalRemittance(
+  items: readonly { gross: string; reportedCommission: string }[],
+) {
+  let gross = 0n;
+  let reportedCommission = 0n;
+  for (const item of items) {
+    const amount = parse(item.gross);
+    const commission = parse(item.reportedCommission);
+    if (amount <= 0n || commission < 0n || commission > amount)
+      throw new Error('Invalid reported collection or commission');
+    gross += amount;
+    reportedCommission += commission;
+  }
+  return {
+    gross: format(gross),
+    reportedCommission: format(reportedCommission),
+    provisionalNet: format(gross - reportedCommission),
+  };
 }
 
 export function calculateReceipt(input: {

@@ -1,0 +1,6 @@
+<resources>
+    <!-- Test fixture only; production offline lifetime remains an owner decision. -->
+    <integer name="synthetic_grant_validity_ms">604800000</integer>
+    <!-- Synthetic fixture reporting policy; no institution authorization is implied. -->
+    <bool name="synthetic_manual_reported_commission_enabled">true</bool>
+</resources>
